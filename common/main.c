@@ -393,6 +393,7 @@ typedef struct {
     bool pending;   /* posted and not yet collected */
     uint32_t msec;  /* milliseconds the posted call advances the server */
     uint32_t owed;  /* milliseconds that passed while a call was running, given to the next one */
+    Uint64 waited;  /* what the main thread waited in Com_ServerWorkerJoin, in SDL's ticks */
     double last_ms; /* wall time of the last call, for com_profile */
     int error;      /* Com_Error's code + 1 when the last call ended in one, 0 otherwise; raised again at collect */
     char errmsg[MAXPRINTMSG]; /* its text: the worker's com_errormsg is its own thread's */
@@ -501,6 +502,7 @@ static bool Com_ServerWorkerCollect(bool wait) {
     if (wait) SDL_SemWait(server_worker.done);
     else if (SDL_SemTryWait(server_worker.done) != 0) return false;
     server_worker.pending = false;
+    CL_CountLogic(server_worker.last_ms); /* the calls a command waited for too, which the frame's own collect never sees */
     if (server_worker.error) {
         int const code = server_worker.error - 1;
         server_worker.error = 0;
@@ -519,7 +521,16 @@ bool Com_ServerWorkerBusy(void) {
  * (Cmd_ExecuteString), shutdown, map and save loads, pause and session transitions (server/sv_*.c). The server
  * thread's own calls through the game import pass straight through. */
 void Com_ServerWorkerJoin(void) {
-    if (!com_in_server_worker) Com_ServerWorkerCollect(true);
+    if (com_in_server_worker || !server_worker.pending) return;
+    Uint64 const start = SDL_GetPerformanceCounter();
+    Com_ServerWorkerCollect(true);
+    server_worker.waited += SDL_GetPerformanceCounter() - start;
+}
+
+double Com_ServerWorkerWaited(void) {
+    double const ms = 1000.0 * (double)server_worker.waited / (double)SDL_GetPerformanceFrequency();
+    server_worker.waited = 0;
+    return ms;
 }
 
 void Com_ServerWorkerShutdown(void) {
@@ -535,42 +546,9 @@ void Com_ServerWorkerShutdown(void) {
     Cvar_SetConcurrent(false);
 }
 
-/* Stage wall time includes driver waits; loop calls are not necessarily rendered frames. */
 /* Server map loads yield to the host, not directly into a client. */
 void Com_PumpMapPresentation(void) {
     if (!Cvar_Integer("dedicated", 0)) CL_LoadingFrame();
-}
-
-static void Com_ProfileFrame(bool enabled, bool async_server, double worker_ms, Uint64 start, Uint64 wait_end, Uint64 online_end, Uint64 prepare_end, Uint64 server_end, Uint64 client_end) {
-    static struct {
-        bool active;
-        Uint64 start, frequency, wait, online, prepare, server, client, server_max;
-        double worker;
-        uint32_t loops;
-    } sample;
-    if (!enabled) {
-        if (sample.active) memset(&sample, 0, sizeof(sample));
-        return;
-    }
-    if (!sample.active) {
-        sample.active = true; sample.start = start; sample.frequency = SDL_GetPerformanceFrequency();
-    }
-    if (!sample.frequency) return;
-    sample.loops++;
-    sample.wait += wait_end - start;
-    sample.online += online_end - wait_end;
-    sample.prepare += prepare_end - online_end;
-    sample.server += server_end - prepare_end;
-    sample.client += client_end - server_end;
-    sample.worker += worker_ms;
-    sample.server_max = MAX(sample.server_max, server_end - prepare_end);
-    Uint64 elapsed = client_end - sample.start;
-    if (elapsed < sample.frequency) return;
-    double ms = 1000.0 / sample.frequency;
-    fprintf(stderr, "[COM_FRAME] loops=%u elapsed_ms=%.3f wait_ms=%.3f online_ms=%.3f prepare_ms=%.3f server_main_ms=%.3f server_main_max_ms=%.3f client_ms=%.3f server_worker_ms=%.3f async=%d\n",
-        sample.loops, elapsed * ms, sample.wait * ms, sample.online * ms, sample.prepare * ms, sample.server * ms, sample.server_max * ms, sample.client * ms, sample.worker, async_server);
-    sample.start = client_end; sample.loops = 0;
-    sample.wait = sample.online = sample.prepare = sample.server = sample.client = sample.server_max = 0; sample.worker = 0.0;
 }
 
 /* What only the main thread's settings decide. Dedicated servers, Internet (EOS) sessions and fast-forward runs keep
@@ -623,7 +601,6 @@ static void Main_FrameRun(void *argument) {
     }
     Uint64 wait_end = profile ? SDL_GetPerformanceCounter() : 0;
     Online_Frame(elapsed);
-    if (worker_ms > 0) CL_CountLogic(worker_ms);
     Uint64 online_end = profile ? SDL_GetPerformanceCounter() : 0, prepare_end = online_end;
     server_worker.owed += elapsed;
     if (wanted && (server_worker.pending || Com_ServerWorkerReady())) {

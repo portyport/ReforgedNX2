@@ -3240,6 +3240,7 @@ void CL_FramePrepare(uint32_t msec) {
     cl_realtime += msec;
     cl.time += msec;
 
+    CL_Stage("session", 0);
     netadr_t online_host;
     if (Online_TakeConnection(&online_host)) CL_OnlineConnect(&online_host);
     if (cls.netchan.remote_address.type == NA_EOS && cls.state != ca_disconnected && !Online_InLobby())
@@ -3248,19 +3249,25 @@ void CL_FramePrepare(uint32_t msec) {
     NET_WatchInterfaces(msec);
     CL_MapTransferFrame();
     CL_ProcessSessionRequest();
+    CL_Stage("input", 0);
     CL_Input();
     CL_CanvasWindowChanged();
     CL_SendUserinfo(false);
     CL_MovieUpdate();
+    CL_Stage("packets", 0);
     CL_ReadPackets();
+    CL_Stage("assets", 0);
     CL_PollAsyncAssets(2.0);
     CL_ReplayFrame(msec);
     CL_UpdateCursorGrab(); /* after the input poll and the server's windows of this frame */
     CL_ResendConnect();
+    CL_Stage("music", 0);
     CL_MusicUpdate();
+    CL_Stage("sound", 0);
     CL_SoundFrame();
     CL_SendSoundEvents();
     CL_CheckTimeout();
+    CL_Stage("commands", 0);
     CL_SendCommand();
     /* Live configstring updates apply immediately in CL_ParseConfigString -> CL_UpdateConfigString once
      * cl.refresh_prepped is true; re-running CL_PrepRefresh every active frame rescanned all tables and
@@ -3273,7 +3280,9 @@ void CL_FramePrepare(uint32_t msec) {
 void CL_FrameRender(uint32_t msec) {
     /* Drain pending async model/texture decodes before capturing a screenshot so frames never miss new assets. */
     if (CL_ScreenshotPending()) CL_FlushAsyncAssets();
+    CL_Stage(NULL, 0);
     SCR_UpdateScreen(msec);
+    CL_Stage("loop", 0);
 }
 
 void CL_Frame(uint32_t msec) {

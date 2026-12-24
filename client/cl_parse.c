@@ -1503,6 +1503,7 @@ void CL_ParseServerMessage(sizeBuf_t *msg) {
     CL_RecordMessage(msg);
     while (start = msg->readcount, MSG_Read(msg, &pack_id, 1)) {
         CL_RecordCommand(pack_id, start);
+        CL_Stage("message", pack_id);
         switch (pack_id) {
             case svc_nop:
                 break;

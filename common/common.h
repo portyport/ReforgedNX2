@@ -388,6 +388,7 @@ void CL_Frame(uint32_t msec);
 void CL_FramePrepare(uint32_t msec);
 void CL_FrameRender(uint32_t msec);
 void CL_CountLogic(double ms); /* what one frame of the local server took on its thread, for the frame rate's lines */
+void CL_Stage(char const *name, uint32_t message); /* the client begins a job; NULL: none */
 void CL_SendCameraPreference(void);
 void CL_SendUserText(void);
 void CL_SendUserinfo(bool begin);
@@ -439,6 +440,9 @@ bool SV_ProcessPendingRequests(void);
 void SV_ApplyDeferredPauseCvar(void);
 void Com_ServerWorkerShutdown(void);
 void Com_ServerWorkerJoin(void); /* wait for a running server-thread frame; no-op on the server thread */
+void Com_ProfileFrame(bool enabled, bool async_server, double worker_ms, uint64_t start, uint64_t wait_end, uint64_t online_end, uint64_t prepare_end,
+                      uint64_t server_end, uint64_t client_end); /* main_profile.c */
+double Com_ServerWorkerWaited(void); /* milliseconds this thread waited for one since the last call */
 bool Com_ServerWorkerBusy(void); /* a server-thread frame is running and must not be raced from this thread */
 void SV_Shutdown(void);
 void SV_StartLobby(cstring_t pFilename);

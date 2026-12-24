@@ -353,16 +353,28 @@ cstring_t Cmd_ArgsFrom(int arg) {
     return cmd_args;
 }
 
+/* The player's input: what a button, a key or a click runs. Like the events it stands for (CL_Input) it changes the
+ * client's state and sends the server commands in packets, so it runs beside a server frame. Waiting for one froze the
+ * picture for the rest of the tick at every press, up to 80 ms on a console. What such a command runs in turn (a menu's
+ * `disconnect`) comes through Cmd_ExecuteString again and waits if it has to. */
+static bool Cmd_IsInput(cstring_t name) {
+    static cstring_t const names[] = { "cmd", "group", "padcommand", "padslot", "padcard", "padcursor", "camera", "zoom", "zoomkey",
+                                       "zoomdefault", "messagemode", "messagemode2" };
+    if ((*name == '+' || *name == '-') && name[1]) return true;
+    FOR_LOOP(i, sizeof(names) / sizeof(*names)) if (!strcmp(name, names[i])) return true;
+    return false;
+}
+
 /* A command may touch server state (map, save, pause, kick, cheats), so it runs between server frames like it did
  * when the server ran on this thread: Com_ServerWorkerJoin waits for a running one. */
 void Cmd_ExecuteString(cstring_t text) {
     cstring_t token;
 
-    Com_ServerWorkerJoin();
     Cmd_TokenizeString(text);
     if (!cmd_argc)
         return;
     token = Cmd_Argv(0);
+    if (!Cmd_IsInput(token)) Com_ServerWorkerJoin();
     
     current_command = text;
 

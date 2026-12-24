@@ -4,24 +4,45 @@ You don't need any game files to build.
 
 ## Switch 2
 
-You need:
+The build runs on Windows and Linux. The tools take about 3 GB. It takes about a minute and makes `build/switch2/reforged.nro`. Keep the `.elf` next to it: it turns the addresses in a crash report into function names.
 
-1. Python 3.
-2. [devkitPro](https://devkitpro.org/wiki/Getting_Started) with devkitA64.
-3. The Switch 2 devkit, [ounce-devkit](https://github.com/ouncebrew/ounce-devkit), which brings libounce and OunceVK. Its README has the install steps.
-4. A few libraries from devkitPro:
+### On Windows
+
+You don't need Linux or WSL.
+
+1. Install [Python 3](https://www.python.org/downloads/windows/) and [Git](https://git-scm.com/downloads/win).
+2. Run the [devkitPro installer](https://github.com/devkitPro/installer/releases/latest). Keep **Minimal System** and **Switch Development** ticked and leave the folder as `C:\devkitPro`. It puts its own tools at the front of the system `PATH`.
+3. Open `C:\devkitPro\msys2\msys2_shell.bat` and install the Switch 2 devkit, [ounce-devkit](https://github.com/ouncebrew/ounce-devkit), and the libraries:
 
    ```bash
-   sudo dkp-pacman -S switch-ffmpeg switch-dav1d switch-bzip2 switch-zlib
+   curl -LO https://raw.githubusercontent.com/ouncebrew/ounce-devkit/main/install.sh
+   sh install.sh
+   pacman -S switch-sdl2 switch-ffmpeg switch-dav1d switch-bzip2 switch-zlib
    ```
 
-Then, in the folder of this repository:
+4. Open a new PowerShell window and build:
 
-```bash
-python3 port/switch2/build.py
-```
+   ```powershell
+   git clone https://github.com/portyport/ReforgedNX2.git
+   cd ReforgedNX2
+   py port\switch2\build.py
+   ```
 
-It takes about a minute. The result is `build/switch2/reforged.nro`. Keep the `.elf` next to it: it turns the addresses in a crash report into function names.
+### On Linux
+
+1. Install Python 3 and [devkitPro pacman](https://devkitpro.org/wiki/devkitPro_pacman).
+2. Install [ounce-devkit](https://github.com/ouncebrew/ounce-devkit) with its `install.sh`.
+3. Install the libraries:
+
+   ```bash
+   sudo dkp-pacman -S switch-sdl2 switch-ffmpeg switch-dav1d switch-bzip2 switch-zlib
+   ```
+
+4. Build, in the folder of this repository:
+
+   ```bash
+   python3 port/switch2/build.py
+   ```
 
 ### If you change a shader
 

@@ -1,6 +1,7 @@
 /* The local performance overlay measures rendered frames, independent of server ticks and com_profile. */
 #include "client.h"
 #include <inttypes.h>
+#include <SDL2/SDL.h>
 
 #define FPS_SAMPLE_MS 500 // milliseconds; refresh twice a second so the numbers stay readable
 #define FPS_SLOW_MS 40 // milliseconds; a frame of as many is one a player sees
@@ -37,6 +38,20 @@ static struct {
 
 void CL_CountLogic(double ms) { logic.sum += ms, logic.last = ms, logic.longest = MAX(logic.longest, ms), logic.count++; }
 
+/* What the client does between two pictures, job by job: a slow frame's line in the log names the longest. */
+static struct {
+    char const *name, *longest_name;
+    uint32_t message, longest_message;
+    uint64_t start, longest;
+} stage;
+
+void CL_Stage(char const *name, uint32_t message) {
+    uint64_t const now = SDL_GetPerformanceCounter();
+    if (stage.name && now - stage.start > stage.longest)
+        stage.longest = now - stage.start, stage.longest_name = stage.name, stage.longest_message = stage.message;
+    stage.name = name, stage.message = message, stage.start = now;
+}
+
 static void SCR_LogParts(char const *what, double const *sum, frameStats_t const *stats, uint32_t frames) {
     fprintf(stderr, "[parts] %s:", what);
     for (uint32_t i = 0; i < stats->num_parts; i++)
@@ -51,6 +66,9 @@ static void SCR_LogSlow(uint32_t msec, frameStats_t const *stats) {
     if (stats->loads) fprintf(stderr, " (the last: %s)", stats->loaded);
     for (uint32_t i = 0; i < stats->num_parts; i++)
         if (stats->part_ms[i] >= 2) fprintf(stderr, ", %s %.1f", stats->part_names[i], stats->part_ms[i]);
+    if (stage.longest_name)
+        fprintf(stderr, "; the client's longest job: %s %u, %.1f ms, and %.1f ms for the logic", stage.longest_name, (unsigned)stage.longest_message,
+                1000.0 * (double)stage.longest / (double)SDL_GetPerformanceFrequency(), Com_ServerWorkerWaited());
     fputc('\n', stderr);
 }
 
@@ -90,6 +108,8 @@ void SCR_DrawFPS(uint32_t msec) {
     static fpsSample_t sample, pending;
     int const mode = Cvar_Integer("scr_showfps", 0);
     SCR_LogFPS(msec);
+    stage.longest = 0, stage.longest_name = NULL;
+    Com_ServerWorkerWaited();
     if (mode < 1 || mode > 3) {
         sample = pending = (fpsSample_t){0};
         return;

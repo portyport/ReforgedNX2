@@ -40,16 +40,16 @@ void VKR_TimeBegin(void) {
     if (timer.ended[slot] && vkGetQueryPoolResults(vkr.device, timer.pool, TIME_STAMPS * slot, count, sizeof(at), at, sizeof(*at),
                                                    VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
         /* The chip starts on a frame while it still finishes the one before: that time is not this one's. */
-        uint64_t const end = at[count - 1] & timer.mask, start = MAX(at[0] & timer.mask, MIN(timer.last_end, end));
-        uint64_t from = start;
+        uint64_t const last = at[count - 1] & timer.mask, start = MAX(at[0] & timer.mask, MIN(timer.last_end, last));
+        uint64_t from = start; /* `last` is not `end`: FOR_LOOP has a variable of that name */
         memset(timer.parts, 0, sizeof(timer.parts));
         FOR_LOOP(i, count - 1) {
-            uint64_t const to = MIN(end, MAX(from, at[i + 1] & timer.mask));
+            uint64_t const to = MIN(last, MAX(from, at[i + 1] & timer.mask));
             timer.parts[timer.part[slot][i]] += (float)((double)(to - from) * vkr.props.limits.timestampPeriod / 1e6);
             from = to;
         }
-        timer.ms = (float)((double)(end - start) * vkr.props.limits.timestampPeriod / 1e6);
-        timer.last_end = end;
+        timer.ms = (float)((double)(last - start) * vkr.props.limits.timestampPeriod / 1e6);
+        timer.last_end = last;
     }
     vkCmdResetQueryPool(vkr.frame->main, timer.pool, TIME_STAMPS * slot, TIME_STAMPS);
     vkCmdWriteTimestamp(vkr.frame->main, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timer.pool, TIME_STAMPS * slot);
