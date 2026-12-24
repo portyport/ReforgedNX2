@@ -61,12 +61,10 @@ The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs
 
 | Still to do | |
 |---|---|
-| Testing on the console | Long sessions, memory use, sleep and resume, docked and handheld |
-| Performance | A steady 60 FPS in Reforged graphics, at a higher 3D resolution |
-| Balance and AI | Not yet compared closely with the PC game |
+| Performance | A steady 60 FPS in Reforged graphics on all maps, at a higher 3D resolution. Some maps already hold 60 |
+| Balance and AI | Still needs improvements in some parts of the game |
 | Options menu | A few rows don't do everything they do on PC |
 | Lua maps | One human player only for now |
-| Script functions | 27 rarely used ones are missing |
 
 ## Out of scope
 
