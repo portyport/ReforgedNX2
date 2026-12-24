@@ -202,6 +202,7 @@ void VKR_AllocSpan(uint32_t size, vkSpan_t *span);
 void VKR_FreeSpan(vkSpan_t *span);                      /* once the GPU is done with it */
 vkSpan_t VKR_Transient(uint32_t size, uint32_t align);  /* lives until this submission is done */
 VkDescriptorSet VKR_TransientSet(vkSpan_t const *span); /* a uniform block's descriptor over the span's buffer */
+bool VKR_StageFull(void); /* so much waits to be copied that it should be submitted before more is added */
 void VKR_AllocImageMemory(VkImage image, vkImageMemory_t *memory);
 void VKR_FreeImage(vkImage_t *image);                   /* once the GPU is done with it */
 void VKR_Reclaim(vkFrame_t *frame);

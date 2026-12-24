@@ -235,7 +235,10 @@ void R_RegisterMapAssets(cstring_t mapFileName) {
     R_AdvanceTextureGeneration();
     if (mapFileName && *mapFileName) R_RegisterMap(mapFileName);
     R_FreeUnusedModels(false);
-    int const budget = ri.CvarString ? atoi(ri.CvarString("r_texture_budget", "1536")) : 1536;
+    int budget = ri.CvarString ? atoi(ri.CvarString("r_texture_budget", "1536")) : 1536;
+#ifdef __SWITCH__
+    budget = MIN(budget, 768); /* the console's one memory holds these beside a large map's 2 GB (docs/nx/vulkan.md#memory) */
+#endif
     R_TrimTextures(changed ? 0 : (uint64_t)MAX(budget, 0) << 20);
 }
 

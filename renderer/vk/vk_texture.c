@@ -104,6 +104,9 @@ static VkCommandBuffer WriteCommands(vkImage_t const *image) {
     return vkr.frame->main;
 }
 
+/* Called before a texture's first level: a map's textures, one after the other, would else all wait at once. */
+static void SubmitFull(vkTexture_t const *texture) { if (!texture->waiting && VKR_StageFull()) VKR_Flush(); }
+
 static uint32_t Faces(vkTexture_t const *texture) { return texture->cube ? 6 : 1; }
 
 static uint32_t FullChain(uint32_t w, uint32_t h) {
@@ -203,6 +206,7 @@ void vkgl_TexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsi
     vkTexture_t *texture = BoundTexture();
     (void)target, (void)border;
     if (!texture || level < 0 || level >= VKR_MIPS || w <= 0 || h <= 0) return;
+    SubmitFull(texture);
     texFormat_t f = TextureFormat((GLenum)internal, format);
     if (level && f.block == 1 && f.bytes == 4) f.format = texture->format; /* a chain keeps its first level's order */
     SetLevel(texture, level, f, (uint32_t)w, (uint32_t)h);
@@ -221,6 +225,7 @@ void vkgl_CompressedTexImage2D(GLenum target, GLint level, GLenum internal, GLsi
     uint32_t const face = target == GL_TEXTURE_2D ? 0 : target - GL_TEXTURE_CUBE_MAP_POSITIVE_X;
     (void)border;
     if (!texture || level < 0 || level >= VKR_MIPS || w <= 0 || h <= 0) return;
+    SubmitFull(texture);
     uint32_t const need = LevelBytes(f, (uint32_t)w, (uint32_t)h);
     if (target != GL_TEXTURE_2D && !texture->image.image && !texture->waiting) texture->cube = true;
     if (face && !texture->cube) return; /* a name that was a plain texture stays one */

@@ -13,7 +13,7 @@ This is a homebrew engine that plays Warcraft III on the Switch 2. It runs nativ
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
-> **Status: alpha.** The first console build started, loaded the first Prologue mission in Reforged graphics and ran at about 44 to 48 FPS. A lot has been added and sped up since, but that newer code has only been tested on a PC so far. Expect bugs.
+> **Status: alpha.** On the console, the first Prologue mission plays in Reforged graphics at about 40 to 68 FPS, with the 3D picture drawn at 60% resolution. A large Night Elf mission ran out of memory while loading. That is fixed on PC but hasn't been tried again on the console yet. Expect bugs.
 
 ## You need to own the game
 
@@ -49,7 +49,7 @@ The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs
 
 | Working (on PC unless noted) | |
 |---|---|
-| Boots and draws on a real Switch 2 | Early build, 1080p output, Vulkan |
+| Runs on a real Switch 2 | First Prologue mission played, 1080p output, Vulkan |
 | Graphics | All three modes, with lighting, shadows, water, foliage, weather, effects and team colours |
 | Campaigns | All nine show up, and each one leads from mission to mission to the end. A test script got through every mission, but about 4 in 10 needed their victory triggered for them, so they still need real players |
 | Skirmish | Melee maps against the computer |
@@ -60,13 +60,21 @@ The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs
 | Still to do | |
 |---|---|
 | Testing on the console | Long sessions, memory use, sleep and resume, docked and handheld |
-| Performance | A steady 60 FPS in Reforged graphics |
+| Performance | A steady 60 FPS in Reforged graphics, at a higher 3D resolution |
 | Balance and AI | Not yet compared closely with the PC game |
 | Options menu | A few rows don't do everything they do on PC |
 | Lua maps | One human player only for now |
 | Script functions | 27 rarely used ones are missing |
-| Forsaken Kingdom campaign | **Not planned.** Its maps look encrypted, and this project doesn't break protection |
-| Battle.net | **Not planned.** No online play through Blizzard's servers |
+
+## Out of scope
+
+These aren't planned:
+
+* **Battle.net.** No online play, matchmaking, ladder or account features through Blizzard's servers.
+* **Forsaken Kingdom campaign.** Its maps look encrypted, and this project doesn't break protection.
+* **World Editor.** You can play custom maps but not make them.
+* **PC-only options**, such as picking a graphics driver.
+* **Older versions of the game.** Only the current Reforged version is tested.
 
 ## Controls
 
@@ -112,5 +120,5 @@ The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 * This is an unofficial fan project. **It is not affiliated with, endorsed by, or sponsored by Blizzard Entertainment, Microsoft or Nintendo.**
 * *Warcraft*, *Reign of Chaos*, *The Frozen Throne* and *Reforged* are trademarks of Blizzard Entertainment, Inc. The names are used only to say what this works with.
 * No game files, keys, cracks or DRM bypasses are included. Blizzard's program is neither needed nor changed. You supply your own legally bought copy.
-* The source is under the **MIT licence** (see [LICENSE](LICENSE)). Bundled and linked libraries keep their own licences.
+* The source is under the **MIT licence** (see [LICENSE](https://github.com/portyport/ReforgedNX2/blob/main/LICENSE)). Bundled and linked libraries keep their own licences.
 * Homebrew is at your own risk. It can get a console banned from Nintendo's online services.

@@ -19,7 +19,7 @@ static bool Exists(char const *path) {
     return !stat(path, &st);
 }
 
-/* A dialog of the system, for what goes wrong before there is a picture. */
+/* A dialog of the system, for what goes wrong before there is a picture or ends the game. */
 static void ShowProblem(char const *text, char const *detail) {
     ErrorApplicationConfig config;
     fprintf(stderr, "[nx] %s %s\n", text, detail);
@@ -138,6 +138,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[nx] ended with %d\n", game_code);
     NX_PauseOtherThreads();
     fflush(NULL);
+    if (game_code) ShowProblem("The game stopped because of an error.", "The last lines of /switch/reforged-nx/reforged.log say which.");
     romfsExit();
     socketExit();
     return game_code;
