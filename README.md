@@ -15,7 +15,7 @@ It is currently built for version **3.0.1.24371** of the game.
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
-> **Status: alpha.** On the console, the first Prologue mission plays in Reforged graphics at about 40 to 68 FPS, with the 3D picture drawn at 60% resolution. A large Night Elf mission ran out of memory while loading. That is fixed on PC but hasn't been tried again on the console yet. Expect bugs.
+> **Status: alpha.** On the console, the first Prologue mission plays in Reforged graphics at about 40 to 68 FPS, with the 3D picture drawn at 60% resolution. Heavier maps, such as one of the large Night Elf missions, load and play but still drop frames and stutter. Expect bugs.
 
 ## You need to own the game
 
