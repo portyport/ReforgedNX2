@@ -1,6 +1,6 @@
 # Credits and licences
 
-## The engines this stands on
+## Engines
 
 | Project | What it gave us | Licence |
 |---|---|---|
@@ -40,8 +40,6 @@
 
 The source in this repository is MIT. An NRO built with devkitPro's FFmpeg falls under the GPL as a whole, so if you pass one on, you have to offer the complete source with it.
 
-## Also
+## Other
 
 * **id Software.** openwarcraft3's structure follows Quake 2, which they released as open source.
-* **[TheOrangeBoxNX2](https://github.com/Bryce4643/TheOrangeBoxNX2)**, for the shape of the README.
-* **Blizzard Entertainment**, for making Warcraft III.

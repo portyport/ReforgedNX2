@@ -62,7 +62,7 @@ Everything stays inside `/switch/reforged-nx/`:
 
 | | |
 |---|---|
-| `save/` | Settings, saved games and downloaded maps. Back this up if you care about your progress |
+| `save/` | Settings, saved games and downloaded maps. Back this up to keep your progress |
 | `reforged.log` | Log of the last start |
 | `reforged-previous.log` | Log of the start before that |
 
@@ -76,4 +76,4 @@ Everything stays inside `/switch/reforged-nx/`:
 | It is slow | Options > Video: lower Render Scale first, then foliage and shadows. Classic graphics are the lightest |
 | It crashes | Open an issue with both log files, the map and the graphics mode |
 
-The FPS counter in the corner is on by default while this is in alpha, because it makes bug reports a lot more useful.
+The FPS counter in the corner is on by default during the alpha.

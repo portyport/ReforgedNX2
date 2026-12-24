@@ -41,7 +41,7 @@ The result is `build/switch2/reforged.nro`. Keep the `.elf` next to it: it turns
 
 ## PC
 
-The PC build is handy for working on the engine without a console.
+For working on the engine without a console:
 
 ```bash
 make -j8 BUILD=release FFMPEG=1 build
@@ -55,7 +55,7 @@ make -j8 BUILD=release FFMPEG=1 GL_BACKEND=vulkan \
   BIN_DIR=build/vk/bin LIB_DIR=build/vk/lib SHARE_INSTALL=build/vk/share build
 ```
 
-If you just want to play on a PC, use [open-work-work](https://github.com/saschb2b/open-work-work) instead. It has proper releases.
+If you just want to play on a PC, use [open-work-work](https://github.com/saschb2b/open-work-work) instead.
 
 ## How the source is laid out
 

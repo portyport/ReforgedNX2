@@ -6,18 +6,18 @@
 
 </div>
 
-This is a homebrew engine that plays Warcraft III on the Switch 2. It isn't an emulator or a wrapper around the PC program. It is a separate engine, built for the console, that reads the files of a PC install you copy to the SD card.
+This is a homebrew engine that plays Warcraft III on the Switch 2. It runs natively, not through an emulator, and loads the game files you copy over from your PC install.
 
 * Reign of Chaos and The Frozen Throne in one app, with every campaign on one screen.
 * All three graphics modes from the current PC version: **Classic**, **Reforged** and **Definitive Edition**.
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
-> **Status: alpha.** The first console build started, loaded the first Prologue mission in Reforged graphics and ran at about 44 to 48 FPS. A lot has been added and sped up since, but that newer code has only been tested on a PC so far. Expect bugs, and don't expect a locked 60 yet.
+> **Status: alpha.** The first console build started, loaded the first Prologue mission in Reforged graphics and ran at about 44 to 48 FPS. A lot has been added and sped up since, but that newer code has only been tested on a PC so far. Expect bugs.
 
 ## You need to own the game
 
-**There are no game files here and there never will be.** You need to buy [Warcraft III: Reforged](https://warcraft3.blizzard.com/) from Blizzard and use the files from your own install. Without them the app only shows a message telling you what is missing.
+**No game files are included.** You need to buy [Warcraft III: Reforged](https://warcraft3.blizzard.com/) from Blizzard and use the files from your own install. It won't run without them.
 
 ## What you need
 
@@ -59,7 +59,7 @@ The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs
 
 | Still to do | |
 |---|---|
-| Testing on the console | The big one: long sessions, memory use, sleep and resume, docked and handheld |
+| Testing on the console | Long sessions, memory use, sleep and resume, docked and handheld |
 | Performance | A steady 60 FPS in Reforged graphics |
 | Balance and AI | Not yet compared closely with the PC game |
 | Options menu | A few rows don't do everything they do on PC |
@@ -69,8 +69,6 @@ The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs
 | Battle.net | **Not planned.** No online play through Blizzard's servers |
 
 ## Controls
-
-Think of it as a mouse and keyboard under your thumbs.
 
 | Button | What it does |
 |---|---|
@@ -85,7 +83,7 @@ Think of it as a mouse and keyboard under your thumbs.
 | **L** | Shift: queue orders, add to the selection |
 | **+** / **−** | Game menu / chat |
 
-While you hold ZL, ZR or R, the buttons show up on the command card, so there is nothing to memorise.
+While you hold ZL, ZR or R, the button for each command is shown on screen.
 
 ## Documentation
 
@@ -97,19 +95,15 @@ While you hold ZL, ZR or R, the buttons show up on the command card, so there is
 
 ## Reporting bugs
 
-Open an issue with the map, the graphics mode, what you did, and `reforged.log` from `/switch/reforged-nx/`. Have a quick look through the log first and cut anything you don't want public. **Please don't ask for, link to, or attach game files.**
+Open an issue with the map, the graphics mode, what you did, and `reforged.log` from `/switch/reforged-nx/`. Check the log for anything private first. **Please don't ask for, link to, or attach game files.**
 
 ## Built off the backs of kings
 
-Almost none of this would exist without the people who did the hard parts first:
-
-* **[open-work-work](https://github.com/saschb2b/open-work-work)** by saschb2b and contributors. This is a fork of their engine, and most of the game logic here is theirs. If you want Warcraft III on Linux, Windows, Android or a Steam Deck, go there.
+* **[open-work-work](https://github.com/saschb2b/open-work-work)** by saschb2b and contributors. This is a fork of their engine, and most of the game logic here is theirs. It also runs on Linux, Windows, Android and Steam Deck.
 * **[openwarcraft3](https://github.com/corepunch/openwarcraft3)** by corepunch, the engine open-work-work itself grew from.
 * **[W3AndroidEngine / Warsmash Reforged](https://github.com/nikoltu/W3AndroidEngine)** by nikoltu, which carries on Retera's Warsmash. It showed how the newer Reforged formats behave. It was used as a reference only, and none of its code is in here.
-* **[kaiHEN](https://github.com/ouncebrew/kaihen)**, **[libounce](https://github.com/ouncebrew/libounce)** and **[OunceVK](https://github.com/ouncebrew/ouncevk)** by the ouncebrew folks. Without them there is no Switch 2 homebrew, and no Vulkan on it.
+* **[kaiHEN](https://github.com/ouncebrew/kaihen)**, **[libounce](https://github.com/ouncebrew/libounce)** and **[OunceVK](https://github.com/ouncebrew/ouncevk)** by ouncebrew, for Switch 2 homebrew and the Vulkan driver.
 * **[devkitPro](https://devkitpro.org/)**, **libnx**, **Mesa/NVK**, **FFmpeg**, **SDL** and **Lua**.
-* **[TheOrangeBoxNX2](https://github.com/Bryce4643/TheOrangeBoxNX2)**, which this README takes its layout from.
-* **Blizzard Entertainment**, for Warcraft III.
 
 The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 
