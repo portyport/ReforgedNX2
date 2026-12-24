@@ -1,0 +1,15 @@
+#include "client.h"
+#include "sound/s_local.h"
+#include "common/shared.h"
+
+/* Fire one-shot sound for an entity that carries a non-zero event.
+ * Called from CL_ReadPacketEntities after each entity delta is applied.
+ * The server sets ent->event and ent->sound simultaneously for the event
+ * frame; g_main.c resets both to zero at the start of each RunFrame so
+ * the one-shot fires exactly once. */
+void CL_EntityEvent(entityState_t const *ent) {
+    cstring_t const path = ent->event ? CL_SoundName(ent->sound) : "";
+    if (*path) S_PlaySoundAt(path, &ent->origin2);
+}
+
+

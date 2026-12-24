@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+# Entries written under "## Unreleased" before changelog.d/ existed: a local `git merge origin/dev` keeps both
+# sides' lines instead of conflicting. GitHub's merge button ignores this; new entries go to changelog.d/.
+CHANGELOG.md merge=union
+
+# A table where each pull request adds its own row: a local `git merge origin/dev` (the conflict sweep
+# included) keeps both sides' rows. GitHub still reports such a pull request as conflicting until that merge is pushed.
+docs/reading-map.md merge=union

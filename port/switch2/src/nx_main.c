@@ -1,0 +1,144 @@
+/* The program's start and end on the Switch 2: the log, the folders, the game's thread and the system's requests. */
+#include "nx.h"
+#include <dirent.h>
+#include <sys/stat.h>
+
+#define NX_MIN_MEMORY 1500 // MiB; the album's mode has a few hundred, a game's several thousand
+
+int SDL_main(int argc, char **argv);
+void __real_exit(int code) __attribute__((noreturn));
+
+atomic_bool nx_quit, nx_focus = true;
+static atomic_bool game_done;
+static int game_code;
+static pthread_t game_thread;
+static bool game_running;
+
+static bool Exists(char const *path) {
+    struct stat st;
+    return !stat(path, &st);
+}
+
+/* A dialog of the system, for what goes wrong before there is a picture. */
+static void ShowProblem(char const *text, char const *detail) {
+    ErrorApplicationConfig config;
+    fprintf(stderr, "[nx] %s %s\n", text, detail);
+    if (R_FAILED(errorApplicationCreate(&config, text, detail))) return;
+    errorApplicationSetNumber(&config, 1);
+    errorApplicationShow(&config);
+}
+
+/* The settings a console starts with. They are the player's from then on, so they are written once: to a new file, or
+ * after the lines of one from a build whose defaults were others (nx_defaults, which the game saves with the rest). */
+#define NX_DEFAULTS "seta nx_defaults \"6\"\nseta scr_showfps \"2\"\nseta scr_fps_log \"5\""
+
+static bool FileHas(char const *path, char const *text) {
+    char line[512];
+    bool found = false;
+    FILE *file = fopen(path, "r");
+    while (file && !found && fgets(line, sizeof(line), file)) found = strstr(line, text);
+    if (file) fclose(file);
+    return found;
+}
+
+static void WriteFirstConfig(void) {
+    char const *const path = NX_ROOT "/save/config.cfg";
+    bool const old = Exists(path);
+    if (old && FileHas(path, "nx_defaults \"6\"")) return;
+    bool const fifth = old && FileHas(path, "nx_defaults \"5\"");
+    bool const fourth = old && FileHas(path, "nx_defaults \"4\"");
+    bool const third = old && FileHas(path, "nx_defaults \"3\"");
+    FILE *file = fopen(path, "a");
+    if (!file) { fprintf(stderr, "[nx] cannot write %s: %s\n", path, strerror(errno)); return; }
+    if (fifth) { /* the sixth measures */
+        fputs("\n" NX_DEFAULTS "\n", file);
+        fclose(file);
+        return;
+    }
+    /* The fifth's stick speeds and dead zone are in the Handheld profile, for whoever plays with it. */
+    if (fourth) {
+        if (FileHas(path, "cl_gamepad_profile \"1\"")) fputs("\nexec pad_handheld.cfg", file);
+        fputs("\nseta r_auto_scale \"1\"\n" NX_DEFAULTS "\n", file);
+        fclose(file);
+        return;
+    }
+    if (!old) fputs("seta vid_native \"1\"\nseta vid_fullscreen \"1\"\nseta r_vsync \"1\"\nseta cl_gamepad \"1\"\n"
+                    "seta cl_launcher \"0\"\n", file);
+    if (!third && (!old || !FileHas(path, "r_graphics \"2\""))) fputs("\nseta r_graphics \"1\"", file);
+    if (!third && (!old || !FileHas(path, "nx_defaults \"2\"")))
+        fputs("\nseta cl_gamepad_profile \"1\"\nexec pad_handheld.cfg", file);
+    else if (FileHas(path, "cl_gamepad_profile \"1\""))
+        fputs("\nexec pad_handheld.cfg", file);
+    fputs("\n" NX_DEFAULTS "\nseta r_auto_scale \"1\"\n", file);
+    /* The third's lines may have been changed by the player since; only what is new follows them. */
+    fputs(third ? "seta r_foliage \"3\"\nseta r_anisotropy \"8\"\nseta r_fxaa \"1\"\n" : "exec reforged_defaults.cfg\n", file);
+    fclose(file);
+}
+
+static void *RunGame(void *unused) {
+    char *argv[] = { NX_ROOT "/reforged.nro", "-play", "-data", NX_ROOT "/game", NULL };
+    (void)unused;
+    exit(SDL_main(4, argv)); /* exit is ours, below */
+    return NULL;
+}
+
+/* A thread other than the main one must not end the program: control goes back to the program that started this one,
+ * on the calling thread's stack. The game's thread leaves its code and waits; main does the rest. */
+__attribute__((noreturn)) void __wrap_exit(int code) {
+    if (!game_running || !pthread_equal(pthread_self(), game_thread)) __real_exit(code);
+    game_code = code;
+    atomic_store(&game_done, true);
+    for (;;) svcSleepThread(1000000000ll);
+}
+
+int main(int argc, char **argv) {
+    (void)argc, (void)argv;
+    chdir("sdmc:/"); /* before any path without a device */
+    mkdir("/switch", 0777), mkdir(NX_ROOT, 0777), mkdir(NX_ROOT "/save", 0777), mkdir(NX_ROOT "/game", 0777);
+    if (Exists(NX_ROOT "/reforged.log")) remove(NX_ROOT "/reforged-previous.log"), rename(NX_ROOT "/reforged.log", NX_ROOT "/reforged-previous.log");
+    if (freopen(NX_ROOT "/reforged.log", "w", stderr)) {
+        setvbuf(stderr, NULL, _IOLBF, 4096); /* a line is on the card before the next one starts */
+        dup2(fileno(stderr), STDOUT_FILENO);
+        setvbuf(stdout, NULL, _IOLBF, 4096);
+    }
+    u64 cores = 0, total = 0;
+    svcGetInfo(&cores, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    fprintf(stderr, "[nx] Reforged NX, applet type %d, core mask %#llx, memory %llu MiB\n", (int)appletGetAppletType(),
+            (unsigned long long)cores, (unsigned long long)(total >> 20));
+    Result const files = romfsInit();
+    if (R_FAILED(files)) { ShowProblem("The program file is damaged.", "Its built-in files could not be opened. Copy reforged.nro again."); return 1; }
+    if (R_FAILED(socketInitializeDefault())) fprintf(stderr, "[nx] no sockets: network games are unavailable\n");
+    if (total >> 20 < NX_MIN_MEMORY) {
+        ShowProblem("There is too little memory in this mode.",
+                    "Start the homebrew menu from a game and not from the album: hold R while you open the game.");
+        return 1;
+    }
+    if (!Exists(NX_ROOT "/game/Data") && !Exists(NX_ROOT "/game/War3.mpq") && !Exists(NX_ROOT "/game/war3.mpq")) {
+        ShowProblem("Warcraft III was not found.",
+                    "Copy the Warcraft III folder's contents (Data, .build.info and the rest) to\n\n"
+                    "SD card: /switch/reforged-nx/game");
+        return 1;
+    }
+    WriteFirstConfig();
+    setenv("RECOMPLAUNCHER_DATA", NX_ROOT "/save", 1); /* common/main.c: the folder of everything the player owns */
+    setenv("BZ_VK_CACHE", NX_ROOT "/save/pipelines.bin", 1);
+    appletSetFocusHandlingMode(AppletFocusHandlingMode_SuspendHomeSleep);
+
+    game_running = true;
+    int const failed = NX_StartThread(&game_thread, NX_GAME_STACK, RunGame, NULL);
+    if (failed) { ShowProblem("The game could not start.", strerror(failed)); return 1; }
+    int waited = 0;
+    while (!atomic_load(&game_done)) {
+        if (!atomic_load(&nx_quit) && !appletMainLoop()) atomic_store(&nx_quit, true);
+        else atomic_store(&nx_focus, appletGetFocusState() == AppletFocusState_InFocus);
+        if (atomic_load(&nx_quit) && ++waited > 250) { fprintf(stderr, "[nx] the game did not end in 5 s\n"); break; }
+        svcSleepThread(20000000);
+    }
+    fprintf(stderr, "[nx] ended with %d\n", game_code);
+    NX_PauseOtherThreads();
+    fflush(NULL);
+    romfsExit();
+    socketExit();
+    return game_code;
+}

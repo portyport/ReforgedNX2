@@ -1,0 +1,6 @@
+// The game's own strings, for what it says that Warcraft III 1.29.2's data has no text for: Open Work Work's features
+// beyond retail. The game reads them as it reads the retail string files; a map's or a locale's archive can override
+// this file.
+[OpenWorkWorkGameStrings]
+// A co-op campaign guest pressed Escape in a cinematic: only the host skips (docs/games/warcraft-3/coop-campaign.md).
+OWWSTRING_COOP_HOST_SKIPS=Only the host can skip the cinematic.

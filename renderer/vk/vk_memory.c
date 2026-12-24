@@ -1,0 +1,287 @@
+/* vk_memory.c - device memory of the Vulkan backend (docs/nx/vulkan.md#memory): spans of host-visible buffers, the
+ * ring of transient data, image memory and the queue of things the GPU may still read. */
+#ifdef BZ_VULKAN
+#include "vk_local.h"
+
+#define SPAN_MIN_SHIFT 8       // 256 bytes: the largest uniform offset alignment a device may ask for
+#define SPAN_KINDS 28          // sizes 256, 384, 512, 768 ... 2 MiB
+#define SPAN_LARGE (2u << 20)  // bytes; larger spans get a buffer of their own
+#define SLAB_SIZE (8u << 20)
+#define RING_SIZE (4u << 20)
+#define BLOCK_SIZE (64u << 20) // one device allocation of image memory
+#define IMAGE_LARGE (16u << 20)
+#define BUFFER_USAGE (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | \
+                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
+
+typedef struct { VkBuffer buffer; VkDeviceMemory memory; uint8_t *map; uint32_t used; } slab_t;
+typedef struct { slab_t slab; uint32_t size, used; int32_t next; VkDescriptorSet set; } ring_t;
+typedef struct { VkDeviceSize at, size; } range_t;
+typedef struct { VkDeviceMemory memory; uint32_t type; range_t *free; uint32_t num_free, max_free; } block_t;
+typedef struct { uint64_t serial; bool is_image; vkSpan_t span; vkImage_t image; } grave_t;
+
+static struct {
+    slab_t *slabs; uint32_t num_slabs, max_slabs;
+    vkSpan_t *free[SPAN_KINDS]; uint32_t num_free[SPAN_KINDS], max_free[SPAN_KINDS];
+    int32_t open;                 /* the slab new spans are cut from, plus one */
+    ring_t *rings; uint32_t num_rings, max_rings; int32_t ring_free;
+    block_t *blocks; uint32_t num_blocks, max_blocks;
+    grave_t *graves; uint32_t first_grave, num_graves, max_graves;
+    VkDescriptorPool sets;
+    int32_t host_type;
+} mem = { .ring_free = -1, .host_type = -1 };
+
+static int32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags want) {
+    FOR_LOOP(i, vkr.memory.memoryTypeCount)
+        if ((bits & (1u << i)) && (vkr.memory.memoryTypes[i].propertyFlags & want) == want) return (int32_t)i;
+    return -1;
+}
+
+/* Host-visible memory the GPU has beside it where there is such, as on a console, where all memory is. */
+static void MakeSlab(uint32_t size, slab_t *slab) {
+    VkMemoryPropertyFlags const host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkMemoryRequirements need;
+    memset(slab, 0, sizeof(*slab));
+    VKR_Check(vkCreateBuffer(vkr.device, &(VkBufferCreateInfo){ .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+              .size = size, .usage = BUFFER_USAGE }, NULL, &slab->buffer), "vkCreateBuffer");
+    vkGetBufferMemoryRequirements(vkr.device, slab->buffer, &need);
+    int32_t type = mem.host_type;
+    if (type < 0) type = MemoryType(need.memoryTypeBits, host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type < 0) type = MemoryType(need.memoryTypeBits, host);
+    VkMemoryAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = need.size,
+                                  .memoryTypeIndex = (uint32_t)MAX(type, 0) };
+    VkResult result = vkAllocateMemory(vkr.device, &info, NULL, &slab->memory);
+    /* A desktop card's window into its own memory may be small: go on in the computer's. */
+    if (result != VK_SUCCESS && (type = MemoryType(need.memoryTypeBits, host)) >= 0) {
+        info.memoryTypeIndex = (uint32_t)type;
+        result = vkAllocateMemory(vkr.device, &info, NULL, &slab->memory);
+    }
+    VKR_Check(result, "vkAllocateMemory for a buffer");
+    mem.host_type = type;
+    VKR_Check(vkBindBufferMemory(vkr.device, slab->buffer, slab->memory, 0), "vkBindBufferMemory");
+    VKR_Check(vkMapMemory(vkr.device, slab->memory, 0, VK_WHOLE_SIZE, 0, (void **)&slab->map), "vkMapMemory");
+}
+
+static void FreeSlab(slab_t *slab) {
+    if (slab->buffer) vkDestroyBuffer(vkr.device, slab->buffer, NULL);
+    if (slab->memory) vkFreeMemory(vkr.device, slab->memory, NULL);
+    memset(slab, 0, sizeof(*slab));
+}
+
+/* Two kinds a power of two: 256, 384, 512, 768 ... */
+static uint32_t KindSize(uint32_t kind) {
+    uint32_t const power = 1u << (SPAN_MIN_SHIFT + kind / 2);
+    return kind & 1 ? power + power / 2 : power;
+}
+
+static uint32_t NewSlab(uint32_t size) {
+    uint32_t i = 0;
+    while (i < mem.num_slabs && mem.slabs[i].buffer) i++;
+    if (i == mem.num_slabs) { VKR_FIT(mem.slabs, mem.max_slabs, i); mem.num_slabs++; }
+    MakeSlab(size, mem.slabs + i);
+    return i;
+}
+
+void VKR_AllocSpan(uint32_t size, vkSpan_t *span) {
+    uint32_t kind = 0;
+    size = MAX(size, 1);
+    if (size > SPAN_LARGE) {
+        uint32_t const slab = NewSlab(size);
+        *span = (vkSpan_t){ mem.slabs[slab].buffer, 0, mem.slabs[slab].map, size, (int32_t)slab, -1 };
+        return;
+    }
+    while (KindSize(kind) < size) kind++;
+    if (mem.num_free[kind]) {
+        *span = mem.free[kind][--mem.num_free[kind]];
+        return;
+    }
+    /* Every size is a multiple of 128, which is enough: only uniforms need 256, and those come from the ring. */
+    uint32_t const bytes = KindSize(kind);
+    if (!mem.open || mem.slabs[mem.open - 1].used + bytes > SLAB_SIZE) mem.open = (int32_t)NewSlab(SLAB_SIZE) + 1;
+    slab_t *slab = mem.slabs + mem.open - 1;
+    *span = (vkSpan_t){ slab->buffer, slab->used, slab->map + slab->used, bytes, mem.open - 1, (int32_t)kind };
+    slab->used += bytes;
+}
+
+static grave_t *NewGrave(void) {
+    uint32_t const at = mem.first_grave + mem.num_graves;
+    if (at >= mem.max_graves && mem.first_grave) {
+        memmove(mem.graves, mem.graves + mem.first_grave, mem.num_graves * sizeof(*mem.graves));
+        mem.first_grave = 0;
+    }
+    VKR_FIT(mem.graves, mem.max_graves, mem.first_grave + mem.num_graves);
+    grave_t *grave = mem.graves + mem.first_grave + mem.num_graves++;
+    memset(grave, 0, sizeof(*grave));
+    grave->serial = vkr.serial;
+    return grave;
+}
+
+void VKR_FreeSpan(vkSpan_t *span) {
+    if (!span->buffer) return;
+    NewGrave()->span = *span;
+    memset(span, 0, sizeof(*span));
+}
+
+void VKR_FreeImage(vkImage_t *image) {
+    if (image->image) {
+        grave_t *grave = NewGrave();
+        grave->is_image = true;
+        grave->image = *image;
+    }
+    memset(image, 0, sizeof(*image));
+}
+
+static void BurySpan(vkSpan_t const *span) {
+    if (span->kind < 0) { FreeSlab(mem.slabs + span->slab); return; }
+    VKR_FIT(mem.free[span->kind], mem.max_free[span->kind], mem.num_free[span->kind]);
+    mem.free[span->kind][mem.num_free[span->kind]++] = *span;
+}
+
+/* Gives a range of a block back, joined with the free ranges beside it; the list stays in order. */
+static void BuryRange(block_t *block, range_t range) {
+    uint32_t i = 0;
+    while (i < block->num_free && block->free[i].at < range.at) i++;
+    bool const before = i && block->free[i - 1].at + block->free[i - 1].size == range.at;
+    bool const after = i < block->num_free && range.at + range.size == block->free[i].at;
+    if (before && after) {
+        block->free[i - 1].size += range.size + block->free[i].size;
+        memmove(block->free + i, block->free + i + 1, (--block->num_free - i) * sizeof(range_t));
+    } else if (before) {
+        block->free[i - 1].size += range.size;
+    } else if (after) {
+        block->free[i].at = range.at, block->free[i].size += range.size;
+    } else {
+        VKR_FIT(block->free, block->max_free, block->num_free);
+        memmove(block->free + i + 1, block->free + i, (block->num_free++ - i) * sizeof(range_t));
+        block->free[i] = range;
+    }
+}
+
+static void BuryImage(vkImage_t *image) {
+    if (image->target && image->target != image->view) vkDestroyImageView(vkr.device, image->target, NULL);
+    if (image->view) vkDestroyImageView(vkr.device, image->view, NULL);
+    vkDestroyImage(vkr.device, image->image, NULL);
+    if (image->memory.block < 0) vkFreeMemory(vkr.device, image->memory.memory, NULL);
+    else BuryRange(mem.blocks + image->memory.block, (range_t){ image->memory.offset, image->memory.size });
+}
+
+static bool TakeRange(block_t *block, VkMemoryRequirements const *need, VkDeviceSize *at) {
+    FOR_LOOP(i, block->num_free) {
+        range_t const range = block->free[i];
+        VkDeviceSize const start = (range.at + need->alignment - 1) / need->alignment * need->alignment;
+        VkDeviceSize const end = start + need->size;
+        if (end > range.at + range.size) continue;
+        block->free[i] = (range_t){ end, range.at + range.size - end };
+        if (!block->free[i].size) memmove(block->free + i, block->free + i + 1, (--block->num_free - i) * sizeof(range_t));
+        if (start > range.at) BuryRange(block, (range_t){ range.at, start - range.at });
+        *at = start;
+        return true;
+    }
+    return false;
+}
+
+void VKR_AllocImageMemory(VkImage image, vkImageMemory_t *memory) {
+    VkMemoryRequirements need;
+    vkGetImageMemoryRequirements(vkr.device, image, &need);
+    int32_t type = MemoryType(need.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type < 0) type = MemoryType(need.memoryTypeBits, 0);
+    VkMemoryAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .memoryTypeIndex = (uint32_t)type };
+    *memory = (vkImageMemory_t){ .size = need.size, .block = -1 };
+    if (need.size > IMAGE_LARGE) {
+        info.allocationSize = need.size;
+        VKR_Check(vkAllocateMemory(vkr.device, &info, NULL, &memory->memory), "vkAllocateMemory for a large image");
+    } else {
+        uint32_t i = 0;
+        while (i < mem.num_blocks && (mem.blocks[i].type != (uint32_t)type || !TakeRange(mem.blocks + i, &need, &memory->offset))) i++;
+        if (i == mem.num_blocks) {
+            VKR_FIT(mem.blocks, mem.max_blocks, i);
+            info.allocationSize = BLOCK_SIZE;
+            VKR_Check(vkAllocateMemory(vkr.device, &info, NULL, &mem.blocks[i].memory), "vkAllocateMemory for images");
+            mem.blocks[i].type = (uint32_t)type;
+            BuryRange(mem.blocks + i, (range_t){ 0, BLOCK_SIZE });
+            mem.num_blocks++;
+            TakeRange(mem.blocks + i, &need, &memory->offset);
+        }
+        memory->memory = mem.blocks[i].memory;
+        memory->block = (int32_t)i;
+    }
+    VKR_Check(vkBindImageMemory(vkr.device, image, memory->memory, memory->offset), "vkBindImageMemory");
+}
+
+/* One descriptor per ring chunk: a block's place in it is the dynamic offset. */
+static VkDescriptorSet MakeRingSet(VkBuffer buffer) {
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (!mem.sets) {
+        VkDescriptorPoolSize const size = { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1024 };
+        VKR_Check(vkCreateDescriptorPool(vkr.device, &(VkDescriptorPoolCreateInfo){
+                  .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1024, .poolSizeCount = 1,
+                  .pPoolSizes = &size }, NULL, &mem.sets), "vkCreateDescriptorPool");
+    }
+    VKR_Check(vkAllocateDescriptorSets(vkr.device, &(VkDescriptorSetAllocateInfo){
+              .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = mem.sets, .descriptorSetCount = 1,
+              .pSetLayouts = &vkr.set_layouts[0] }, &set), "vkAllocateDescriptorSets");
+    vkUpdateDescriptorSets(vkr.device, 1, &(VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                           .dstSet = set, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                           .pBufferInfo = &(VkDescriptorBufferInfo){ buffer, 0, VKR_UNIFORM_MAX } }, 0, NULL);
+    return set;
+}
+
+/* Chunks belong to the frame that takes them until its fence is passed. The end of each is kept clear so that a whole
+ * block's range always fits behind an offset. */
+vkSpan_t VKR_Transient(uint32_t size, uint32_t align) {
+    ring_t *ring = vkr.frame->ring_head >= 0 ? mem.rings + vkr.frame->ring_head : NULL;
+    uint32_t at = ring ? (ring->used + align - 1) & ~(align - 1) : 0;
+    if (!ring || at + size + VKR_UNIFORM_MAX > ring->size) {
+        uint32_t const want = MAX(RING_SIZE, size + VKR_UNIFORM_MAX);
+        int32_t *link = &mem.ring_free;
+        while (*link >= 0 && mem.rings[*link].size < want) link = &mem.rings[*link].next;
+        int32_t index = *link;
+        if (index >= 0) {
+            *link = mem.rings[index].next;
+        } else {
+            index = (int32_t)mem.num_rings;
+            VKR_FIT(mem.rings, mem.max_rings, mem.num_rings);
+            mem.num_rings++;
+            MakeSlab(want, &mem.rings[index].slab);
+            mem.rings[index].size = want;
+            mem.rings[index].set = MakeRingSet(mem.rings[index].slab.buffer);
+        }
+        ring = mem.rings + index;
+        ring->next = vkr.frame->ring_head, ring->used = 0;
+        vkr.frame->ring_head = index;
+        at = 0;
+    }
+    ring->used = at + size;
+    return (vkSpan_t){ ring->slab.buffer, at, ring->slab.map + at, size, (int32_t)(ring - mem.rings), -1 };
+}
+
+VkDescriptorSet VKR_TransientSet(vkSpan_t const *span) { return mem.rings[span->slab].set; }
+
+/* The GPU has finished `frame`: its chunks are free, and so is all that was let go of until then. */
+void VKR_Reclaim(vkFrame_t *frame) {
+    while (frame->ring_head >= 0) {
+        ring_t *ring = mem.rings + frame->ring_head;
+        int32_t const next = ring->next;
+        ring->next = mem.ring_free;
+        mem.ring_free = frame->ring_head;
+        frame->ring_head = next;
+    }
+    while (mem.num_graves && mem.graves[mem.first_grave].serial <= vkr.done) {
+        grave_t grave = mem.graves[mem.first_grave++];
+        mem.num_graves--;
+        if (grave.is_image) BuryImage(&grave.image);
+        else BurySpan(&grave.span);
+    }
+    if (!mem.num_graves) mem.first_grave = 0;
+}
+
+void VKR_ShutdownMemory(void) {
+    FOR_LOOP(i, mem.num_slabs) FreeSlab(mem.slabs + i);
+    FOR_LOOP(i, mem.num_rings) FreeSlab(&mem.rings[i].slab);
+    FOR_LOOP(i, mem.num_blocks) { vkFreeMemory(vkr.device, mem.blocks[i].memory, NULL); free(mem.blocks[i].free); }
+    FOR_LOOP(i, SPAN_KINDS) free(mem.free[i]);
+    if (mem.sets) vkDestroyDescriptorPool(vkr.device, mem.sets, NULL);
+    free(mem.slabs), free(mem.rings), free(mem.blocks), free(mem.graves);
+    memset(&mem, 0, sizeof(mem));
+    mem.ring_free = -1, mem.host_type = -1;
+}
+#endif

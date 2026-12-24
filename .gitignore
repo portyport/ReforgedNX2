@@ -1,0 +1,18 @@
+/build/
+/data/
+/screenshots/
+/.wc3data
+/renderer/conchars_sysfont.h
+*.o
+*.nro
+*.elf
+__pycache__/
+.DS_Store
+.vscode/
+# Never commit game files.
+*.mpq
+*.w3x
+*.w3m
+*.w3n
+*.blp
+*.mdx
