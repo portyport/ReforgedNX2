@@ -70,6 +70,18 @@ decodedModel_t *R_DecodeModel(cstring_t modelFilename, assetScopeSnapshot_t cons
 model_t *R_FinalizeDecodedModel(decodedModel_t *decoded, string_t resolvedPath, uint32_t resolvedPathSize);
 void R_FreeDecodedModel(decodedModel_t *decoded);
 
+/* Any other work for the pool, done before the loads that wait. The owner keeps the struct in place and asks for its end;
+ * what `run` touches is the worker's until then. */
+typedef struct rWork_s {
+    void (*run)(void *ud);
+    void *ud;
+    enum { R_WORK_IDLE, R_WORK_WAITS, R_WORK_RUNS, R_WORK_DONE } state;
+    struct rWork_s *next;
+} rWork_t;
+void R_QueueWork(rWork_t *work);  /* without a pool it runs here and now */
+bool R_WorkDone(rWork_t const *work);
+void R_FinishWork(rWork_t *work); /* waits for it, or does it here if no worker has begun */
+
 /* Async worker pool API (r_async.c; exposed to client via refExport_t). */
 bool R_QueueModelLoad(cstring_t filename, bool optional, void (*on_done)(model_t *model, void *ud), void *ud);
 bool R_QueueTextureLoad(cstring_t filename, void (*on_done)(texture_t *texture, void *ud), void *ud);

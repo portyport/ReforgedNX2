@@ -426,6 +426,7 @@ struct render_globals {
     bool hdr;                       /* the current frame uses floating-point colour */
     viewDef_t viewDef;
     render_phase_t render_phase;    /* current whole-scene pass (solid / shadow-map / alpha); read by game renderers */
+    bool early_depth;               /* RENDER_PHASE_LIGHTS draws the view's own depth, not a light's (R_DrawEarlyDepth) */
     bool view_open;                 /* this view's pose, instance and matrix caches are open, its lights collected */
     bool shadow_ready;              /* RT_DEPTHMAP holds this world view's casters: receivers sample it until the
                                      * view ends (R_RenderFrameNative clears it; portraits and UI never see it) */
@@ -581,6 +582,20 @@ void R_ShutdownRenderScale(void);
 shadowMode_t R_ShadowMode(void);
 uint32_t R_ShadowSize(void); /* texels per side of the depth map: SHADOW_TEXSIZE, half of it or twice */
 void R_RenderShadowMap(void);
+void R_DrawEarlyDepth(void); /* a game renderer calls it when the caches of its solid pass are open */
+/* The matrix of the pass being drawn: the light's while a shadow map is, else the view's. */
+#define R_PassMatrix() (tr.render_phase == RENDER_PHASE_LIGHTS && !tr.early_depth ? &tr.viewDef.lightMatrix : &tr.viewDef.viewProjectionMatrix)
+/* Which casters count in the depth map being drawn: those whose shadow the camera can see, by the sun, and those within a
+ * lamp's light. The map's own box holds far more: it lies square around a view that is a slanted trapezoid. */
+typedef struct {
+    frustum3_t camera;
+    vec3_t way;  /* the sun's light, as far as it goes while it comes down by one unit */
+    float floor; /* the lowest ground that may show a shadow */
+    vec3_t lamp;
+    float reach; /* of the lamp; 0, the sun */
+} shownCasters_t;
+bool R_CasterCounts(shownCasters_t const *shown, sphere3_t const *caster);
+bool R_CasterShows(sphere3_t const *caster); /* R_CasterCounts of the depth map being drawn */
 void R_RenderPointShadows(void); /* r_point_shadows; binds HD_UNIT_POINT_SHADOWS either way */
 void R_BeginShadowTarget(void); /* R_SetupGL(true): the depth map being drawn, bound and cleared */
 void R_ShutdownShadows(void);
@@ -724,6 +739,7 @@ uint32_t R_GetFogOfWarTexture(void);
 uint32_t R_GetMinimapFogOfWarTexture(void);
 uint32_t R_SelectMinimapFogTexture(uint32_t rdflags, uint32_t active_tex, uint32_t white_tex);
 bool R_PointSeen(float x, float y);
+bool R_AreaExplored(vec3_t const *center, float radius); /* nothing in this square is left out as never explored */
 bool R_FogFadeStep(uint8_t *current, uint8_t const *target, size_t count, uint8_t max_step);
 void R_FogBlurTent(uint8_t const *src, uint8_t *tmp, uint8_t *dst, uint32_t width, uint32_t height);
 

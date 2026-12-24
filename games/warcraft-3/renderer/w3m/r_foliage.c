@@ -3,17 +3,22 @@
  * Environment\Foliage\Foliage.txt names, for each kind of ground, models with a density, a limit to their tilt and how
  * far wind moves them. The plants of a patch of ground are one buffer, made when the patch comes into view and again
  * when what stands on it changes: its heights, its ground, its blight or the foundations of buildings. That is a
- * signature of the patch, so nothing that changes terrain has to tell this file. The bones of the model program are
+ * signature of the patch, so nothing that changes terrain has to tell this file. Where the plants stand is found on the
+ * drawing thread, their vertices are written by a worker, and the patch appears when they are ready; patches around the
+ * view are made ahead of it, so that a moving camera meets grown ones. The bones of the model program are
  * the wind: bone 0 stands still, the others lean, and a vertex hangs on both by its height. */
 #include "r_war3map.h"
 #include "../r_hd.h"
 #include "games/warcraft-3/renderer/mdx/r_mdx.h"
 #include "renderer/r_game.h"
+#include "renderer/r_async.h"
 #include <stdlib.h>
 #include <string.h>
 
 #define PATCH_CELLS 4 // ground tiles along a patch
-#define PATCHES 128 // patches held; about 60 are in view, and at most 0.7 MB each on the densest ground
+#define PATCHES 160 // patches held; about 60 are in view, and at most 0.7 MB each on the densest ground
+#define PATCH_STARTS_MS 1.0f // of a frame, for finding places for the plants of new patches; one patch in any case
+#define PATCH_UPLOADS 6 // grown patches that go to the chip in one frame
 #define PATCH_REACH 7 // patches from the camera's target to the farthest drawn
 #define PATCH_FOUNDATIONS 8 // buildings that keep plants off one patch
 #define KIND_MODELS 8 // models of one kind of ground; the table has at most eight
@@ -38,11 +43,21 @@ typedef struct { mdxGeoset_t const *mesh; uint32_t set; float density, slope, wi
 typedef struct { plant_t plants[KIND_MODELS]; uint32_t count; } plantKind_t;
 typedef struct { mdxModel_t const *model; mdxMaterialLayer_t const *layer; uint32_t id; } plantSet_t; /* one material */
 typedef struct { plant_t const *plant; vec3_t at; float turn, scale, dx, dy; } placed_t;
+typedef struct { uint32_t set, first, count; } plantRun_t;
+typedef struct { /* a patch in the making: the worker's until its work is done */
+    rWork_t work;
+    uint32_t signature, num_placed, num_sets, num_runs, verts, elems;
+    placed_t *placed;
+    vertex_t *vertices;
+    uint32_t *indices;
+    plantRun_t runs[PLANT_SETS];
+} growth_t;
 typedef struct {
-    uint32_t x, y, signature, seen; /* seen: the pass it was last drawn in; 0, an empty slot */
+    uint32_t x, y, signature, seen; /* seen: the pass it was last wanted in; 0, an empty slot */
     buffer_t *buffer;
-    struct { uint32_t set, first, count; } runs[PLANT_SETS];
+    plantRun_t runs[PLANT_SETS];
     uint32_t num_runs;
+    growth_t *growth;
 } patch_t;
 typedef struct { vec2_t at; float reach; } foundation_t;
 
@@ -54,10 +69,23 @@ static struct {
     uint32_t num_sets, num_models, pass;
     patch_t patches[PATCHES];
     placed_t *placed;
-    uint32_t num_placed, max_placed;
+    uint32_t num_placed, max_placed, uploads;
+    uint64_t starts; /* performance counts spent on them in this frame */
 } foliage;
 
+static void R_FreeGrowth(patch_t *patch) {
+    growth_t *growth = patch->growth;
+    if (!growth) return;
+    R_FinishWork(&growth->work);
+    ri.MemFree(growth->placed);
+    if (growth->vertices) ri.MemFree(growth->vertices);
+    if (growth->indices) ri.MemFree(growth->indices);
+    ri.MemFree(growth);
+    patch->growth = NULL;
+}
+
 static void R_FreePatch(patch_t *patch) {
+    R_FreeGrowth(patch);
     if (patch->buffer) R_ReleaseVertexArrayObject(patch->buffer);
     memset(patch, 0, sizeof(*patch));
 }
@@ -264,38 +292,65 @@ static int R_PlantOrder(void const *a, void const *b) {
     return (ya < yb) - (ya > yb);
 }
 
-static void R_GrowPatch(war3map_t const *map, patch_t *patch, foundation_t const *built, uint32_t num_built) {
-    uint32_t verts = 0, elems = 0, v = 0, e = 0;
+/* On a worker. */
+static void R_WritePatch(void *ud) {
+    growth_t *growth = ud;
+    uint32_t v = 0, e = 0;
+    qsort(growth->placed, growth->num_placed, sizeof(*growth->placed), R_PlantOrder);
+    growth->vertices = ri.MemAlloc((long)(growth->verts * sizeof(*growth->vertices)));
+    growth->indices = ri.MemAlloc((long)(growth->elems * sizeof(*growth->indices)));
+    FOR_LOOP(set, growth->num_sets) {
+        uint32_t const first = e;
+        FOR_LOOP(i, growth->num_placed) {
+            mdxGeoset_t const *mesh = growth->placed[i].plant->mesh;
+            if (growth->placed[i].plant->set != set) continue;
+            FOR_LOOP(t, mesh->num_triangles) growth->indices[e++] = v + (uint16_t)mesh->triangles[t];
+            v += R_WritePlant(growth->placed + i, growth->vertices + v);
+        }
+        if (e != first) growth->runs[growth->num_runs++] = (plantRun_t){ .set = set, .first = first, .count = e - first };
+    }
+}
+
+/* Finds where the plants stand and leaves the rest to a worker. */
+static void R_GrowPatch(war3map_t const *map, patch_t *patch, uint32_t signature, foundation_t const *built, uint32_t num_built) {
+    growth_t *growth = ri.MemAlloc(sizeof(*growth));
+    uint64_t const start = SDL_GetPerformanceCounter();
     foliage.num_placed = 0;
     FOR_LOOP(y, PATCH_CELLS) FOR_LOOP(x, PATCH_CELLS) {
         uint32_t const cx = patch->x * PATCH_CELLS + x, cy = patch->y * PATCH_CELLS + y;
         if (cx + 1 < map->width && cy + 1 < map->height) R_GrowTile(map, cx, cy, built, num_built);
     }
+    *growth = (growth_t){ .work = { .run = R_WritePatch, .ud = growth }, .signature = signature, .num_placed = foliage.num_placed,
+                          .num_sets = foliage.num_sets };
     FOR_LOOP(i, foliage.num_placed)
-        verts += foliage.placed[i].plant->mesh->num_vertices, elems += foliage.placed[i].plant->mesh->num_triangles;
-    if (!elems) return;
-    qsort(foliage.placed, foliage.num_placed, sizeof(*foliage.placed), R_PlantOrder);
-    vertex_t *vertices = ri.MemAlloc((long)(verts * sizeof(*vertices)));
-    uint32_t *indices = ri.MemAlloc((long)(elems * sizeof(*indices)));
-    FOR_LOOP(set, foliage.num_sets) {
-        uint32_t const first = e;
-        FOR_LOOP(i, foliage.num_placed) {
-            mdxGeoset_t const *mesh = foliage.placed[i].plant->mesh;
-            if (foliage.placed[i].plant->set != set) continue;
-            FOR_LOOP(t, mesh->num_triangles) indices[e++] = v + (uint16_t)mesh->triangles[t];
-            v += R_WritePlant(foliage.placed + i, vertices + v);
-        }
-        if (e == first) continue;
-        patch->runs[patch->num_runs].set = set, patch->runs[patch->num_runs].first = first;
-        patch->runs[patch->num_runs++].count = e - first;
-    }
-    patch->buffer = R_MakeIndexedVertexArrayObject(vertices, verts, indices, elems);
-    ri.MemFree(vertices);
-    ri.MemFree(indices);
+        growth->verts += foliage.placed[i].plant->mesh->num_vertices, growth->elems += foliage.placed[i].plant->mesh->num_triangles;
+    growth->placed = ri.MemAlloc((long)(MAX(foliage.num_placed, 1) * sizeof(*growth->placed)));
+    if (foliage.num_placed) memcpy(growth->placed, foliage.placed, foliage.num_placed * sizeof(*growth->placed));
+    patch->growth = growth;
+    if (growth->elems) R_QueueWork(&growth->work);
+    else growth->work.state = R_WORK_DONE;
+    foliage.starts += SDL_GetPerformanceCounter() - start;
 }
 
-/* The patch as it stands now, or NULL when it is out of view or every slot is in this view. */
-static patch_t *R_FoliagePatch(war3map_t const *map, uint32_t px, uint32_t py) {
+/* What a worker made ready takes the place of what the patch had. */
+static void R_TakeGrowth(patch_t *patch) {
+    growth_t *growth = patch->growth;
+    if (patch->buffer) R_ReleaseVertexArrayObject(patch->buffer);
+    patch->buffer = growth->elems ? R_MakeIndexedVertexArrayObject(growth->vertices, growth->verts, growth->indices, growth->elems) : NULL;
+    memcpy(patch->runs, growth->runs, sizeof(patch->runs));
+    patch->num_runs = growth->num_runs, patch->signature = growth->signature;
+    foliage.uploads += growth->elems != 0;
+    R_FreeGrowth(patch);
+}
+
+/* Whether this frame may still begin a patch. */
+static bool R_MayGrow(void) {
+    return !foliage.starts || (float)foliage.starts * 1000.0f / (float)SDL_GetPerformanceFrequency() < PATCH_STARTS_MS;
+}
+
+/* The patch as it stands now, or NULL when it is out of view or every slot is wanted. `ahead`: it is wanted for the next
+ * frames, and may lie as far as its own length from the view. */
+static patch_t *R_FoliagePatch(war3map_t const *map, uint32_t px, uint32_t py, bool ahead) {
     uint32_t const x0 = px * PATCH_CELLS, y0 = py * PATCH_CELLS;
     box3_t box = { .min = { map->center.x + x0 * TILE_SIZE, map->center.y + y0 * TILE_SIZE, FLT_MAX }, .max = { 0, 0, -FLT_MAX } };
     uint32_t signature = R_FoliageHash(2166136261u, (uint32_t)(R_FoliageShare() * 64.0f)), num_built = 0;
@@ -308,7 +363,13 @@ static patch_t *R_FoliagePatch(war3map_t const *map, uint32_t px, uint32_t py) {
         box.min.z = MIN(box.min.z, z), box.max.z = MAX(box.max.z, z + PLANT_HEIGHT);
         signature = R_FoliageHash(R_FoliageHash(signature, (uint32_t)(int)(z / 2.0f)), R_CornerKind(map, cx, cy));
     }
-    if (!Frustum_ContainsAABox(&tr.viewDef.frustum, &box)) return NULL;
+    bool const visible = Frustum_ContainsAABox(&tr.viewDef.frustum, &box);
+    if (visible == ahead) return NULL;
+    if (ahead) {
+        float const more = PATCH_CELLS * TILE_SIZE;
+        box3_t const wide = { .min = { box.min.x - more, box.min.y - more, box.min.z }, .max = { box.max.x + more, box.max.y + more, box.max.z } };
+        if (!Frustum_ContainsAABox(&tr.viewDef.frustum, &wide)) return NULL;
+    }
     FOR_LOOP(i, tr.viewDef.num_entities) {
         renderEntity_t const *entity = tr.viewDef.entities + i;
         if (!R_ShouldRenderUberSplat(entity) || num_built == PATCH_FOUNDATIONS) continue;
@@ -325,12 +386,16 @@ static patch_t *R_FoliagePatch(war3map_t const *map, uint32_t px, uint32_t py) {
     }
     bool const same = slot->seen && slot->x == px && slot->y == py;
     if (!same && slot->seen == foliage.pass) return NULL;
-    if (!same || slot->signature != signature) {
+    bool const first = foliage.pass == 1; /* of a map: nothing moves yet, and the grass is there from the start */
+    if (!same) {
+        if (!first && !R_MayGrow()) return NULL;
         R_FreePatch(slot);
-        slot->x = px, slot->y = py, slot->signature = signature;
-        R_GrowPatch(map, slot, built, num_built);
+        slot->x = px, slot->y = py, slot->signature = ~signature;
     }
     slot->seen = foliage.pass;
+    if (slot->growth && R_WorkDone(&slot->growth->work) && foliage.uploads < PATCH_UPLOADS) R_TakeGrowth(slot);
+    if (!slot->growth && slot->signature != signature && (first || R_MayGrow()))
+        R_GrowPatch(map, slot, signature, built, num_built);
     return slot;
 }
 
@@ -382,14 +447,22 @@ void R_DrawFoliage(void) {
     int const at_x = (int)floorf((tr.viewDef.target.x - map->center.x) / size);
     int const at_y = (int)floorf((tr.viewDef.target.y - map->center.y) / size);
     int const columns = (int)((map->width - 1 + PATCH_CELLS - 1) / PATCH_CELLS), rows = (int)((map->height - 1 + PATCH_CELLS - 1) / PATCH_CELLS);
-    patch_t const *drawn[PATCHES];
-    uint32_t num_drawn = 0;
+    patch_t *drawn[PATCHES];
+    uint32_t num_drawn = 0, num_ready = 0;
+    foliage.starts = foliage.uploads = 0;
     for (int y = MIN(at_y + PATCH_REACH, rows - 1); y >= MAX(at_y - PATCH_REACH, 0); y--)
         for (int x = MAX(at_x - PATCH_REACH, 0); x <= MIN(at_x + PATCH_REACH, columns - 1); x++) {
-            patch_t const *patch = R_FoliagePatch(map, (uint32_t)x, (uint32_t)y);
-            if (patch && patch->buffer && num_drawn < PATCHES) drawn[num_drawn++] = patch;
+            patch_t *patch = R_FoliagePatch(map, (uint32_t)x, (uint32_t)y, false);
+            if (patch && num_drawn < PATCHES) drawn[num_drawn++] = patch;
         }
-    if (!num_drawn) return;
+    for (int y = MAX(at_y - PATCH_REACH, 0); y <= MIN(at_y + PATCH_REACH, rows - 1) && foliage.pass > 1 && R_MayGrow(); y++)
+        for (int x = MAX(at_x - PATCH_REACH, 0); x <= MIN(at_x + PATCH_REACH, columns - 1); x++)
+            R_FoliagePatch(map, (uint32_t)x, (uint32_t)y, true);
+    FOR_LOOP(i, num_drawn) {
+        if (foliage.pass == 1 && drawn[i]->growth) R_FinishWork(&drawn[i]->growth->work), R_TakeGrowth(drawn[i]);
+        if (drawn[i]->buffer) drawn[num_ready++] = drawn[i];
+    }
+    if (!(num_drawn = num_ready)) return;
 
     modelProg_t *shader = mdlx.shader;
     mat4_t still;

@@ -390,9 +390,7 @@ int MDLX_ShadowMode(void) {
 /* View uniforms shared by every model draw of one pass: camera (or light) projection, fog-of-war texture
  * matrix and scene fog. */
 void MDLX_SetViewState(modelProg_t *shader) {
-    GLfloat const *viewProjection =
-        tr.render_phase == RENDER_PHASE_LIGHTS ? tr.viewDef.lightMatrix.v : tr.viewDef.viewProjectionMatrix.v;
-    memcpy(&shader->state.viewProjection, viewProjection, sizeof(mat4_t));
+    shader->state.viewProjection = *R_PassMatrix();
     shader->state.shadowMode = MDLX_ShadowMode();
     shader->state.textureMatrix = tr.viewDef.textureMatrix;
     shader->state.lightMatrix = tr.viewDef.lightMatrix;

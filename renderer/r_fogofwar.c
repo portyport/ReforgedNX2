@@ -431,6 +431,8 @@ void R_ShutdownFogOfWar(void) {
     fow_resources.last_update_time = 0;
 }
 
+static bool R_FogFullyDisabled(uint32_t rdflags);
+
 /* Whether the view's player sees this point of the world now, by the cell the server sent and not by the texture, which
  * fades after it. A view without fog of war sees everything; beyond the map there is nothing to see. */
 bool R_PointSeen(float x, float y) {
@@ -440,6 +442,22 @@ bool R_PointSeen(float x, float y) {
     if (x < at.x || y < at.y || x >= at.x + size.x || y >= at.y + size.y) return false;
     uint32_t const col = (uint32_t)((x - at.x) / size.x * width), row = (uint32_t)((y - at.y) / size.y * height);
     return tr.viewDef.fow_data[MIN(row, height - 1) * width + MIN(col, width - 1)] == 255;
+}
+
+/* The fog programs leave out what stands on ground of the black mask (R_FOG_MASK_BLACK). By the texture as it was sent. */
+bool R_AreaExplored(vec3_t const *center, float radius) {
+    int const width = (int)tr.viewDef.fow_width, height = (int)tr.viewDef.fow_height;
+    int const mask = R_FogMaskMode(tr.viewDef.rdflags);
+    vec2_t const at = R_WorldOrigin(), size = R_WorldSize();
+    if (R_FogFullyDisabled(tr.viewDef.rdflags) || (mask != R_FOG_MASK_BLACK && mask != R_FOG_MASK_BLACK_NOFOG)) return true;
+    if (!tr.viewDef.fow_data || !fow_resources.network || !fow_resources.network_blur || size.x <= 0.0f || size.y <= 0.0f) return false;
+    /* A texel beyond the square on every side: the texture is read between texels. */
+    int const left = (int)floorf((center->x - radius - at.x) / size.x * width) - 1, right = (int)floorf((center->x + radius - at.x) / size.x * width) + 1;
+    int const low = (int)floorf((center->y - radius - at.y) / size.y * height) - 1, high = (int)floorf((center->y + radius - at.y) / size.y * height) + 1;
+    for (int y = MAX(0, MIN(low, height - 1)); y <= MAX(0, MIN(high, height - 1)); y++)
+        for (int x = MAX(0, MIN(left, width - 1)); x <= MAX(0, MIN(right, width - 1)); x++)
+            if (!fow_resources.network_blur[(size_t)y * width + x]) return false;
+    return true;
 }
 
 /* Step displayed fog values toward target by at most max_step; returns true if any cell changed. */

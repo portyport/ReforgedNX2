@@ -816,6 +816,7 @@ void Cvar_Init(void) {
     Cvar_GetD("r_ground_cull",    "1",                 CVAR_ARCHIVE, "skip off-screen Warcraft III ground segments");
     Cvar_GetD("r_unit_shadows",   "1",                 CVAR_ARCHIVE | CVAR_UI,
               "shadows: 0=off, 1=classic (shadow textures and baked terrain shadows), 2=real-time shadow map, 3=a coarser one, 4=a finer one");
+    Cvar_GetD("r_early_depth",    "1",                 0,            "Reforged graphics: draw the depth of solid models before the ground; 0=off (for comparisons)");
     Cvar_GetD("r_lighting",       "0",                 CVAR_ARCHIVE | CVAR_UI,
               "lighting: 0=classic (per-vertex, clipped, linear fog), 1=enhanced (per-pixel HDR, filmic tone curve, aerial fog)");
     Cvar_GetD("r_water",          "0",                 CVAR_ARCHIVE | CVAR_UI,

@@ -412,8 +412,10 @@ static texture_t *R_LoadTexturePath(cstring_t textureFilename, bool *found) {
         if (found) *found = true;
         return texture;
     }
+    R_LoadBegins();
     fileSize = R_ReadTextureFile(textureFilename, load_path, &buffer);
     if (fileSize < 0 || !buffer) {
+        R_LoadEnds(textureFilename);
         if (found) *found = false;
         return NULL;
     }
@@ -443,6 +445,7 @@ static texture_t *R_LoadTexturePath(cstring_t textureFilename, bool *found) {
     ri.FS_FreeFile(buffer);
     if (!texture) texture = tr.texture[TEX_PLACEHOLDER];
     R_CacheLoadedTexture(textureFilename, texture);
+    R_LoadEnds(textureFilename);
     return texture;
 }
 
@@ -549,7 +552,7 @@ void R_SetupGL(bool drawLight) {
     tr.shader_default.state.lightMatrix = tr.viewDef.lightMatrix;
     tr.shader_default.state.normalMatrix = normal_matrix;
     tr.shader_default.state.baseColor = (vec4_t){ 1.0f, 1.0f, 1.0f, 1.0f };
-    tr.shader_default.state.shadowMode = !drawLight && tr.shadow_ready ? BZ_SHADOW_RECEIVE : BZ_SHADOW_NONE;
+    tr.shader_default.state.shadowMode = drawLight ? BZ_SHADOW_CAST : tr.shadow_ready ? BZ_SHADOW_RECEIVE : BZ_SHADOW_NONE;
 
     tr.shader_ui.state.viewProjection = ui_matrix;
     tr.shader_ui.state.model = model_matrix;
@@ -1232,9 +1235,11 @@ void R_RenderView(void) {
     R_DrawEntities();
     if (R_AmbientOcclusionWanted() && !(tr.viewDef.rdflags & RDF_NOWORLDMODEL) && r_scale.framebuffer &&
         r_default_framebuffer == r_scale.framebuffer) {
+        R_ProfileStage(RP_AO);
         R_DrawAmbientOcclusion(r_scale.depth, r_scale.size);
         R_SetupViewport(&tr.viewDef.viewport);
         R_SetupGL(false);
+        R_ProfileStage(RP_ENTITIES);
     }
     GLuint const distances = R_FindSoftDistances();
     tr.render_phase = RENDER_PHASE_ALPHA;
@@ -1353,6 +1358,7 @@ void R_BeginFrame(void) {
     }
     R_UpdateViewPercent();
     r_frame_stats = (frameStats_t){ .gpu_ms = R_GpuMs(), .wait_ms = R_WaitMs(), .scale = r_view_percent };
+    R_ProfileParts(&r_frame_stats);
     GLuint const drawable = r_default_framebuffer;
     r_default_framebuffer = R_HDRBegin(drawable, R_HDRDisplayPeak());
     tr.hdr = drawable != r_default_framebuffer;

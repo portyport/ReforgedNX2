@@ -533,7 +533,7 @@ void R_DrawEntity(renderEntity_t const *entity, bool shad) {
 
     /* The depth pass draws casters only. */
     if (tr.render_phase == RENDER_PHASE_LIGHTS) {
-        if (shad && !(entity->flags & RF_NO_SHADOW))
+        if (tr.early_depth || (shad && !(entity->flags & RF_NO_SHADOW)))
             R_RenderModel(entity);
         return;
     }

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Builds the Switch 2 program, build/switch2/reforged.nro: the engine, the game's modules and the Vulkan renderer in one
-static NRO. Run it in the Linux checkout (tools/nx/w.sh python3 port/switch2/build.py). docs/nx/switch2.md explains it.
+static NRO. It runs on Linux and on Windows. docs/nx/switch2.md explains it.
 
 Each module compiles as one unit, as in port/web/build-engine.py, because modules that are libraries elsewhere define
-the same names; the web build's headers keep those apart. The host build of the Vulkan renderer compiles the shaders."""
+the same names; the web build's headers keep those apart.
+
+The shaders and the console's font are made by programs of the host: `make`, a compiler, SDL2 and glslangValidator. Where
+port/switch2/ready holds them already made, as in the published tree, those are taken, and only devkitPro is needed."""
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -14,12 +18,25 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PRO = Path(os.environ.get("DEVKITPRO", "/opt/devkitpro"))
+
+
+def devkitpro():
+    """On Windows DEVKITPRO is a path of devkitPro's own shell, which other programs do not know."""
+    path = os.environ.get("DEVKITPRO", "/opt/devkitpro")
+    if os.name == "nt" and path.startswith("/"):
+        drive = re.match(r"/([a-zA-Z])/(.*)", path)
+        path = "{}:/{}".format(*drive.groups()) if drive else "C:/devkitPro"
+    return Path(path)
+
+
+PRO = devkitpro()
 OUNCE = PRO / "libounce"
 PORTLIBS = PRO / "portlibs"
-TOOL = PRO / "devkitA64/bin/aarch64-none-elf-"
+TOOL = PRO / "devkitA64/bin"
 WC3 = "games/warcraft-3"
 SHADERS = "build/vk/obj/vk/vk_shaders.inc"
+FONT = "renderer/conchars_sysfont.h"
+READY = "port/switch2/ready"
 VK_TREE = ["GL_BACKEND=vulkan", "BUILD=release", "FFMPEG=1", "BIN_DIR=build/vk/bin", "LIB_DIR=build/vk/lib",
            "SHARE_INSTALL=build/vk/share"]
 
@@ -57,6 +74,58 @@ def modules():
     }
 
 
+def tool(name):
+    return TOOL / ("aarch64-none-elf-" + name)
+
+
+def shader_stamp():
+    """Of all that the shaders are made from, whatever the line endings of the checkout."""
+    total = hashlib.sha256()
+    folders = [ROOT / "renderer", ROOT / WC3 / "renderer"]
+    files = [p for f in folders for p in f.rglob("*") if p.suffix in (".c", ".h", ".inc") and "vk" not in p.relative_to(f).parts]
+    for path in sorted(files + [ROOT / "tools/nx/vkbake.c"], key=lambda p: p.relative_to(ROOT).as_posix()):
+        if path.name != Path(FONT).name:
+            total.update(path.relative_to(ROOT).as_posix().encode() + path.read_bytes().replace(b"\r\n", b"\n"))
+    return total.hexdigest()
+
+
+def host_files(choice, out):
+    """The folder with vk_shaders.inc: the ready one, or the host's after making it. `out`/ready gets what was made."""
+    ready, stamp = ROOT / READY, shader_stamp()
+    there = (ready / "vk_shaders.inc").exists() and (ROOT / FONT).exists()
+    fresh = there and (ready / "stamp.txt").read_text().strip() == stamp
+    able = all(map(shutil.which, ("make", "glslangValidator"))) and any(map(shutil.which, ("cc", "gcc", "clang")))
+    if choice == "ready" and not there:
+        sys.exit(READY + " holds no shaders")
+    if choice == "ready" or (choice == "auto" and there and (fresh or not able)):
+        if not fresh:
+            print("The renderer changed since its shaders were made. If you changed a shader, build with --shaders make.")
+        return READY
+    if not able:
+        sys.exit("Making the shaders needs make, a C compiler and glslangValidator on this PC")
+    run(["make", "-j8", *VK_TREE, SHADERS, "font"], check=True, stdout=subprocess.DEVNULL)
+    made = out / "ready"
+    made.mkdir(exist_ok=True)
+    shutil.copy(ROOT / SHADERS, made / "vk_shaders.inc")
+    shutil.copy(ROOT / FONT, made / Path(FONT).name)
+    (made / "stamp.txt").write_text(stamp + "\n")
+    return str(Path(SHADERS).parent)
+
+
+def version():
+    try:
+        return run(["git", "describe", "--always", "--dirty"], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+    except OSError:
+        return ""
+
+
+def needs_of(dep):
+    """The files a compiler's .d names after its target; both may begin with a drive's letter."""
+    text = dep.read_text().replace("\\\n", " ").replace("\\\r\n", " ")
+    first = re.split(r":\s", text, maxsplit=1)[1].split("\n", 1)[0]
+    return [Path(p.replace("\\ ", " ")) for p in re.findall(r"(?:\\ |\S)+", first)]
+
+
 def cpu_flags():
     """SWITCH2_CPU of libounce, so the toolchain's choice is not repeated here."""
     text = (OUNCE / "switch2_cpu.mk").read_text()
@@ -66,14 +135,14 @@ def cpu_flags():
     return match.group(1).split()
 
 
-def compile_flags(debug):
+def compile_flags(debug, shaders):
     arch = [*cpu_flags(), "-mtp=soft", "-fPIE"]
     return arch, [
         *arch, "-std=gnu11", "-O2", "-fno-math-errno", "-fno-trapping-math", "-g1" if not debug else "-g", "-ffunction-sections", "-fdata-sections", "-fno-common", "-fsigned-char",
         "-Wall", "-Wno-char-subscripts", "-Wno-maybe-uninitialized", "-Wno-unused-function", "-Wno-format-truncation", "-Wno-stringop-truncation",
         "-Iport/switch2/include", "-I.", "-Ishared", "-Ishared/types", "-I" + WC3, "-I" + WC3 + "/common",
         "-I" + WC3 + "/game", "-I" + WC3 + "/game/api", "-I" + WC3 + "/game/skills",
-        "-I" + str(Path(SHADERS).parent),
+        "-I" + shaders,
         # The Switch 2's own libraries come before the Switch 1's, of which only plain C ones are used.
         "-isystem", str(PORTLIBS / "switch2/include"), "-isystem", str(OUNCE / "include"),
         "-isystem", str(PORTLIBS / "switch/include"),
@@ -98,17 +167,17 @@ def module_flags(name):
 
 
 def run(command, **options):
-    return subprocess.run([str(part) for part in command], cwd=ROOT, env=dict(os.environ, DEVKITPRO=str(PRO)), **options)
+    return subprocess.run([str(part) for part in command], cwd=ROOT, env=dict(os.environ, DEVKITPRO=PRO.as_posix()), **options)
 
 
 def compile_module(name, files, out, flags):
     unit, obj, dep, log = (out / (name + ending) for ending in (".c", ".o", ".d", ".log"))
-    command = [str(TOOL) + "gcc", *flags, *module_flags(name), "-MMD", "-MP", "-MF", dep, "-c", unit, "-o", obj]
+    command = [tool("gcc"), *flags, *module_flags(name), "-MMD", "-MP", "-MF", dep, "-c", unit, "-o", obj]
     text = "/* " + " ".join(map(str, command)) + " */\n" + "".join('#include "{}"\n'.format(f) for f in files)
     if not unit.exists() or unit.read_text() != text:
         unit.write_text(text)
     if obj.exists() and dep.exists():
-        needs = [Path(p) for p in dep.read_text().replace("\\\n", " ").split(":", 1)[1].split("\n", 1)[0].split()]
+        needs = needs_of(dep)
         built = obj.stat().st_mtime
         if all((ROOT / p).exists() and (ROOT / p).stat().st_mtime <= built for p in needs):
             return name, True, ""
@@ -121,7 +190,7 @@ def compile_module(name, files, out, flags):
 
 def check_counter(elf):
     """The Switch 2 kills a program that reads CNTVCT_EL0; libounce's clock is the way to the time."""
-    text = run([str(TOOL) + "objdump", "-d", elf], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout
+    text = run([tool("objdump"), "-d", elf], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout
     reads = [line for line in text.splitlines() if re.search(r"\b(cntvct_el0|s3_3_c14_c0_2)\b", line)]
     if reads:
         sys.exit("CNTVCT_EL0 is read {} times:\n{}".format(len(reads), "\n".join(reads[:20])))
@@ -133,12 +202,13 @@ def main():
     parser.add_argument("--out", default="build/switch2")
     parser.add_argument("--debug", action="store_true", help="full debug information in the ELF")
     parser.add_argument("--only", nargs="*", help="compile these modules and stop")
+    parser.add_argument("--shaders", choices=("auto", "ready", "make"), default="auto", help="take the ready ones, or make them")
     args = parser.parse_args()
+    if not (OUNCE / "switch2_cpu.mk").exists():
+        sys.exit("No ounce-devkit in {}. Set DEVKITPRO if devkitPro is somewhere else.".format(PRO))
     out = (ROOT / args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    run(["make", "-j8", *VK_TREE, SHADERS, "font"], check=True, stdout=subprocess.DEVNULL)
-
-    arch, flags = compile_flags(args.debug)
+    arch, flags = compile_flags(args.debug, host_files(args.shaders, out))
     wanted = {name: files for name, files in modules().items() if not args.only or name in args.only}
     with ThreadPoolExecutor(8) as pool:
         results = list(pool.map(lambda item: compile_module(item[0], item[1], out, flags), wanted.items()))
@@ -160,7 +230,7 @@ def main():
 
     elf, nacp, nro = out / "reforged.elf", out / "reforged.nacp", out / "reforged.nro"
     libs = ["avformat", "avcodec", "swresample", "swscale", "avutil"]
-    link = [str(TOOL) + "gcc", "-specs=" + str(OUNCE / "switch.specs"), *arch, "-Wl,--gc-sections",
+    link = [tool("gcc"), "-specs=" + str(OUNCE / "switch.specs"), *arch, "-Wl,--gc-sections",
             *["-Wl,--wrap=" + name for name in WRAPPED],
             "-Wl,-Map," + str(out / "reforged.map"), "-o", elf, *[out / (name + ".o") for name in wanted],
             "-L" + str(PORTLIBS / "switch2/lib"), "-L" + str(OUNCE / "lib"), "-L" + str(PORTLIBS / "switch/lib"),
@@ -173,8 +243,7 @@ def main():
         print(done.stdout[-3000:] if not missing else "undefined: " + " ".join(missing))
         sys.exit(1)
     check_counter(elf)
-    version = run(["git", "describe", "--always", "--dirty"], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
-    run([PRO / "tools/bin/nacptool", "--create", "Reforged NX", "reforged-nx", version or "dev", nacp], check=True)
+    run([PRO / "tools/bin/nacptool", "--create", "Reforged NX", "reforged-nx", version() or "dev", nacp], check=True)
     run([PRO / "tools/bin/elf2nro", elf, nro, "--nacp=" + str(nacp), "--romfsdir=" + str(romfs)], check=True)
     print("{} ({:.1f} MB)".format(nro.relative_to(ROOT), nro.stat().st_size / 1e6))
 

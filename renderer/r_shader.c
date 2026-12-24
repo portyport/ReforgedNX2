@@ -340,6 +340,9 @@ const shader_desc_t sd_default = {
         "  return result;\n"
         "}\n"
         BZ_LIGHTING_MODES_GLSL
+        "#ifdef BZ_CASTER\n"
+        "vec4 vert() { return u_viewProjection * (u_model * vec4(a_position, 1.0)); }\n"
+        "#else\n"
         "vec4 vert() {\n"
         "  vec4 pos = u_model * vec4(a_position, 1.0);\n"
         "  v_texcoord = a_texcoord;\n"
@@ -358,8 +361,12 @@ const shader_desc_t sd_default = {
         "#endif\n"
         "  v_color = a_color;\n"
         "  return u_viewProjection * pos;\n"
-        "}\n",
+        "}\n"
+        "#endif\n",
     .FragmentBody =
+        "#ifdef BZ_CASTER\n"
+        "vec4 frag() { return vec4(1.0); }\n"
+        "#else\n"
         BZ_ENHANCED_FOG_GLSL
         "#ifndef BZ_CLASSIC_ONLY\n"
         BZ_ENHANCED_LIGHT_GLSL_MAX(BZ_TERRAIN_LIGHT_MAX)
@@ -435,7 +442,8 @@ const shader_desc_t sd_default = {
         "#endif\n"
         BZ_SCENE_FOG_GLSL
         "  return col;\n"
-        "}\n",
+        "}\n"
+        "#endif\n",
 };
 #undef SHADER_TYPE
 
@@ -578,18 +586,19 @@ const shader_desc_t sd_model = {
         "  }\n"
         "  vec4 position = vec4((bone * pos4).xyz, 1.0);\n"
         "  mat4 model = instance_matrix(base);\n"
-        /* The cofactor matrix is det(M) * inverse(M)^T: after normalize, the same normal as u_normalMatrix. */
-        "  mat3 basis = mat3(model);\n"
-        "  mat3 normalMatrix = mat3(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));\n"
         "  vec4 worldPos4 = model * position;\n"
         "  v_color = a_color * tint;\n"
         "  v_texcoord = a_texcoord;\n"
+        "#ifndef BZ_CASTER\n"
+        /* The cofactor matrix is det(M) * inverse(M)^T: after normalize, the same normal as u_normalMatrix. */
+        "  mat3 basis = mat3(model);\n"
+        "  mat3 normalMatrix = mat3(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));\n"
         "  v_texcoord2 = vec3((u_textureMatrix * worldPos4).xy, where.z);\n"
         "  v_lighting = vertex_lighting(world_normal(normalMatrix, bone_normal(mat3(bone), a_normal)), worldPos4.xyz);\n"
         "#ifndef BZ_CLASSIC_ONLY\n"
         "  v_shadow = u_lightMatrix * worldPos4;\n"
         "#endif\n"
-        "  return u_viewProjection * worldPos4;\n"
+        "#endif\n"
         "#else\n"
         "  if (a_boneWeight1.x >= 0.999) {\n"
         "    bone = u_bones[int(a_skin1.x) + int(u_firstBoneLookupIndex)];\n"
@@ -603,15 +612,20 @@ const shader_desc_t sd_model = {
         "  vec4 worldPos4 = u_model * position;\n"
         "  v_color = a_color;\n"
         "  v_texcoord = a_texcoord;\n"
+        "#ifndef BZ_CASTER\n"
         "  v_texcoord2 = vec3((u_textureMatrix * worldPos4).xy, u_boundary);\n"
         "  v_lighting = vertex_lighting(world_normal(u_normalMatrix, bone_normal(mat3(bone), a_normal)), worldPos4.xyz);\n"
         "#ifndef BZ_CLASSIC_ONLY\n"
         "  v_shadow = u_lightMatrix * worldPos4;\n"
         "#endif\n"
-        "  return u_viewProjection * worldPos4;\n"
         "#endif\n"
+        "#endif\n"
+        "  return u_viewProjection * worldPos4;\n"
         "}\n",
     .FragmentBody =
+        "#ifdef BZ_CASTER\n"
+        BZ_CASTER_GLSL
+        "#else\n"
         "#ifdef USE_FOGOFWAR\n"
         "float get_fogofwar() {\n"
         "  return texture(u_fogOfWar, v_texcoord2.xy).r;\n"
@@ -633,15 +647,10 @@ const shader_desc_t sd_model = {
         "  if (!u_unshaded) tint.rgb = min(tint.rgb * v_lighting, vec3(1.0));\n"
         "  col *= tint;\n"
         "#else\n"
-        "  bool vertexLit = !u_unshaded && u_lightMode != LIGHTING_ENHANCED && u_shadowMode != SHADOW_CAST;\n"
+        "  bool vertexLit = !u_unshaded && u_lightMode != LIGHTING_ENHANCED;\n"
         "  float visible = !u_unshaded && u_shadowMode == SHADOW_RECEIVE ? shadow_visibility(u_shadowmap, v_shadow) : 1.0;\n"
         "  if (vertexLit) tint.rgb = min(tint.rgb * (v_lighting - v_shadowlight * (1.0 - visible)), vec3(1.0));\n"
         "  col *= tint;\n"
-        /* The depth pass needs the cutout only: MSAA's alpha-to-coverage has no samples in a depth map. */
-        "  if (u_shadowMode == SHADOW_CAST) {\n"
-        "    if (col.a < u_alphaCutoff) discard;\n"
-        "    return col;\n"
-        "  }\n"
         "  if (!u_unshaded && u_lightMode == LIGHTING_ENHANCED) {\n"
         "    vec3 n = normalize(v_normal), view = normalize(v_worldPos - u_eye), toSun, sunColor;\n"
         "    vec3 bump = enh_relief(n, v_worldPos, enh_height(texture(u_texture, uv, ENH_RELIEF_BIAS)), 1.0);\n"
@@ -664,7 +673,8 @@ const shader_desc_t sd_model = {
         "#endif\n"
         "  if (col.a < u_alphaCutoff) discard;\n"
         "  return col;\n"
-        "}\n",
+        "}\n"
+        "#endif\n",
 };
 #undef SHADER_TYPE
 
@@ -783,9 +793,11 @@ static shaderProg_t model_shader_classic;
 static shaderProg_t instanced_shader_classic;
 
 static shaderProg_t *R_SelectHdShader(shaderProg_t *prog, void const *state) {
-    if (prog == &tr.shader_default.prog) return R_HdGroundShader(state);
-    if (prog != &model_shader.prog && prog != &instanced_shader.prog) return NULL;
-    return R_HdModelShader(prog == &instanced_shader.prog, state);
+    bool const instancing = prog == &instanced_shader.prog;
+    shaderProg_t *caster;
+    if (prog == &tr.shader_default.prog) return (caster = R_GroundCaster(state)) ? caster : R_HdGroundShader(state);
+    if (prog != &model_shader.prog && !instancing) return NULL;
+    return (caster = R_ModelCaster(instancing, state)) ? caster : R_HdModelShader(instancing, state);
 }
 
 static shaderProg_t *R_SelectClassicShader(shaderProg_t *prog, void const *state) {
@@ -923,6 +935,7 @@ void R_ShutdownModelShader(void) {
     R_DeleteShader(&instanced_shader.prog);
     R_DeleteShader(&model_shader_classic);
     R_DeleteShader(&instanced_shader_classic);
+    R_ShutdownCasters();
     R_ShutdownHdModelShader();
     model_shader_loaded = instanced_shader_loaded = false;
 }

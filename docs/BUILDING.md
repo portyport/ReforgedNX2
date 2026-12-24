@@ -1,10 +1,41 @@
 # Building
 
-Everything builds on Linux. On Windows, use WSL with Ubuntu, and keep the source inside WSL's own file system: building from `/mnt/c` is very slow.
-
 You don't need any game files to build.
 
-## Packages
+## Switch 2
+
+You need:
+
+1. Python 3.
+2. [devkitPro](https://devkitpro.org/wiki/Getting_Started) with devkitA64.
+3. The Switch 2 devkit, [ounce-devkit](https://github.com/ouncebrew/ounce-devkit), which brings libounce and OunceVK. Its README has the install steps.
+4. A few libraries from devkitPro:
+
+   ```bash
+   sudo dkp-pacman -S switch-ffmpeg switch-dav1d switch-bzip2 switch-zlib
+   ```
+
+Then, in the folder of this repository:
+
+```bash
+python3 port/switch2/build.py
+```
+
+It takes about a minute. The result is `build/switch2/reforged.nro`. Keep the `.elf` next to it: it turns the addresses in a crash report into function names.
+
+### If you change a shader
+
+The shaders come ready-made in `port/switch2/ready`, so you don't need a second compiler. After changing one, install the packages listed under [PC](#pc) and make them again:
+
+```bash
+python3 port/switch2/build.py --shaders make
+```
+
+`bash port/switch2/tests/run.sh` checks the console code for input, sound and files on your PC. It needs those packages too.
+
+## PC
+
+For working on the engine without a console. This part is for Linux. On Windows it works in WSL with Ubuntu; keep the source inside WSL's own file system, because building from `/mnt/c` is very slow.
 
 On Ubuntu or Debian:
 
@@ -17,31 +48,7 @@ sudo apt-get install build-essential python3 pkg-config libsdl2-dev \
 
 No root? `tools/nx/fetch-deps.sh` unpacks the same packages into your home folder. Run `source tools/nx/env.sh` in the shell before you build.
 
-## Switch 2
-
-You also need:
-
-1. [devkitPro](https://devkitpro.org/wiki/Getting_Started) with devkitA64.
-2. The Switch 2 devkit, [ounce-devkit](https://github.com/ouncebrew/ounce-devkit), which brings libounce and OunceVK. Its README has the install steps.
-3. A few libraries from devkitPro:
-
-   ```bash
-   sudo dkp-pacman -S switch-ffmpeg switch-dav1d switch-bzip2 switch-zlib
-   ```
-
 Then:
-
-```bash
-python3 port/switch2/build.py
-```
-
-The result is `build/switch2/reforged.nro`. Keep the `.elf` next to it: it turns the addresses in a crash report into function names.
-
-`bash port/switch2/tests/run.sh` checks the console code for input, sound and files on your PC.
-
-## PC
-
-For working on the engine without a console:
 
 ```bash
 make -j8 BUILD=release FFMPEG=1 build

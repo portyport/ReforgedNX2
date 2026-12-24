@@ -2,7 +2,6 @@
 /data/
 /screenshots/
 /.wc3data
-/renderer/conchars_sysfont.h
 *.o
 *.nro
 *.elf

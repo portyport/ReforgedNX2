@@ -112,6 +112,9 @@ int VKR_GetSwapInterval(void);
 void VKR_SwapWindow(SDL_Window *window);
 float VKR_FrameMs(void);
 float VKR_TakeWaitMs(void); /* waited since the last call */
+void VKR_TimePart(uint32_t part);
+float const *VKR_PartsMs(void); /* of the frame VKR_FrameMs is of, FRAME_PARTS of them */
+float VKR_TakeMemoryMs(void);
 SDL_bool VKR_ExtensionSupported(char const *name);
 
 #define glActiveTexture vkgl_ActiveTexture

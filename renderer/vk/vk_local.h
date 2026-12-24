@@ -253,6 +253,7 @@ void VKR_RecordPipeline(vkPipelineKey_t const *key, vkForm_t const *form);
 void VKR_InitTimer(void);
 void VKR_TimeBegin(void);
 void VKR_TimeEnd(void);
+void VKR_CountMemory(uint64_t start);
 void VKR_CountWait(uint64_t start);
 void VKR_ShutdownTimer(void);
 

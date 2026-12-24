@@ -22,6 +22,8 @@
  * from all around, another the surroundings ever more blurred down its levels, for reflections. Karis' fit replaces the
  * usual table for a reflection's strength. */
 #define POINT_SHADOW_SIDE 1024 // texels of the map, which holds two by two pictures
+#define HD_LAMP_DARK 0.004f // a lamp's share from here down is left out
+#define HD_LAMP_DARK_GLSL "0.004"
 #define POINT_SHADOW_NEAR 6 // world units under the light where its picture starts; what stands higher casts from there down
 #define POINT_SHADOW_FAR 1536
 #define POINT_SHADOW_SPREAD_GLSL "6.0" // tangent of half the picture's angle: past it the light is too flat to matter
@@ -106,7 +108,7 @@
     "    if (type == 0) {\n" \
     "      vec3 delta = light[0].xyz - worldPos;\n" \
     "      float dist2 = max(dot(delta, delta), 1.0), atten = light[2].a * exp(-dist2 * light[1].w) / (1.0 + dist2 * light[1].z + sqrt(dist2) * light[3].x);\n" \
-    "      if (atten < 0.004) continue;\n" \
+    "      if (atten < " HD_LAMP_DARK_GLSL ") continue;\n" \
     "      way = delta * inversesqrt(dist2);\n" \
     "      radiance *= atten;\n" \
     "      if (light[1].x > 0.5) radiance *= hd_point_visible(light[0].xyz, light[1], worldPos, n);\n" \

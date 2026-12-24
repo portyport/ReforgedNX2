@@ -43,6 +43,8 @@ It is currently built for version **3.0.1.24371** of the game.
            .build.info
            Data/
    ```
+
+   To copy over a USB cable, use [NS2xUSBDirect](https://github.com/blueshockz47/NS2xUSBDirect).
 4. **Start it** from the Homebrew Menu (hold **R** while launching a game).
 
 The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs/SETUP.md)**.

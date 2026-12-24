@@ -10,6 +10,7 @@
 /* The alpha from which 1.29.2 draws a texel, the product of the texture's, the vertex's and the layer's
  * (tools/parity/probes/alpha-cuts.py, #3162). Half a step under it, so that a byte that went through floats still counts. */
 #define ALPHA_CUT_KEY (191.5f / 255.0f) // alpha: an alpha-key texel shows from 192 on
+#define ALPHA_FULL (254.0f / 255.0f) // alpha: from here on nothing behind a texel shows through it
 #define ALPHA_CUT_BLEND (3.5f / 255.0f) // alpha: a blended, added or modulating one from 4 on
 
 /* The least alpha a texel of this filter mode is drawn with: None draws them all. */

@@ -131,6 +131,11 @@ cstring_t R_ShaderDefines(bool instancing);
 /* The program that draws a classic program's state while the view is lit as Reforged, or NULL for the classic one. */
 shaderProg_t *R_HdModelShader(bool instancing, modelState_t const *state);
 shaderProg_t *R_HdGroundShader(defaultState_t const *state);
+/* The program that draws the depth alone (r_shader_caster.c), or NULL when the state asks for colour. */
+cstring_t R_CasterDefines(bool instancing, bool cutout);
+shaderProg_t *R_GroundCaster(defaultState_t const *state);
+shaderProg_t *R_ModelCaster(bool instancing, modelState_t const *state);
+void R_ShutdownCasters(void);
 void R_ShutdownHdModelShader(void);
 void R_ShutdownHdGroundShader(void);
 
@@ -154,6 +159,7 @@ shaderBindStats_t R_GetShaderBindStats(void);
 #define BZ_HD_GLOSSY 8 // it shines: not a classic layer, nor one added onto the scene, whose black must stay black
 #define BZ_PLANT_PUSHERS_AT 16 // the bone matrix from which a BZ_HD_PLANT draw holds what pushes plants aside, four a matrix
 #define BZ_PLANT_PUSHERS 32 // columns there: x, y, z and reach in world units; the first without a reach ends the list
+#define BZ_HD_LAID 32 // ground blended over other ground: where its picture is clear there is nothing to light
 #define BZ_HD_PLANT 16 // grass on the ground: both sides of a blade are lit as its normal says, from above
 
 #define R_GLSL_STR(x) #x
@@ -175,9 +181,25 @@ shaderBindStats_t R_GetShaderBindStats(void);
 #else
 #define BZ_SHADOW_TEXEL_GLSL "1.0 / float(textureSize(depths, 0).x)"
 #endif
+/* sd_model's fragment under BZ_CASTER (r_shader_caster.c). GLSL 1.20 cannot name a level. */
+#ifdef BZ_GLSL_120
+#define BZ_CASTER_ALPHA_GLSL "  float alpha = texture(u_texture, uv).a;\n"
+#else
+#define BZ_CASTER_ALPHA_GLSL \
+    "  vec2 size = vec2(textureSize(u_texture, 0)), dx = dFdx(uv) * size, dy = dFdy(uv) * size;\n" \
+    "  float alpha = textureLod(u_texture, uv, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))).a;\n"
+#endif
+#define BZ_CASTER_GLSL \
+    "vec4 frag() {\n" \
+    "#ifdef BZ_CASTER_CUTOUT\n" \
+    "  vec2 uv = (u_uvMatrix * vec3(v_texcoord, 1.0)).xy;\n" \
+    BZ_CASTER_ALPHA_GLSL \
+    "  if (alpha * u_geosetColor.a * v_color.a < u_alphaCutoff) discard;\n" \
+    "#endif\n" \
+    "  return vec4(1.0);\n" \
+    "}\n"
 #define BZ_SHADOW_GLSL \
     "const int SHADOW_RECEIVE = " R_GLSL_INT(BZ_SHADOW_RECEIVE) ";\n" \
-    "const int SHADOW_CAST = " R_GLSL_INT(BZ_SHADOW_CAST) ";\n" \
     "const int SHADOW_BAKED = " R_GLSL_INT(BZ_SHADOW_BAKED) ";\n" \
     "#ifndef BZ_CLASSIC_ONLY\n" \
     "const float SHADOW_BIAS = 0.0005;\n" /* depth offset in the fitted light volume, shared by both filters */ \

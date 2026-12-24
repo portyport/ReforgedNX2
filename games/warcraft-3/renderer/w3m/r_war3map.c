@@ -1225,6 +1225,7 @@ void _W3M_DrawWorld(void) {
             R_Call(glDepthMask, GL_FALSE);
         }
         R_HdBindGround(layer->texture);
+        if (layer != g_groundLayers) tr.shader_default.state.material |= BZ_HD_LAID;
         if (cull_ground_segments || (env && MDLX_SceneLightsCount() > 0)) {
             R_DrawGroundLayerLit(layer, env ? &base_env : NULL);
         } else {

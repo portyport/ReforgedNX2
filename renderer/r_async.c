@@ -45,6 +45,7 @@ static struct {
     bool shutting_down;
     rAsyncJob_t *pending_head, *pending_tail;
     rAsyncJob_t *ready_head, *ready_tail;
+    rWork_t *work_head, *work_tail;
 } r_async;
 
 static bool R_AsyncPathHasExt(cstring_t path, cstring_t ext) {
@@ -179,8 +180,21 @@ static int R_AsyncWorkerMain(void *unused) {
     (void)unused;
     for (;;) {
         SDL_LockMutex(r_async.lock);
-        while (!r_async.pending_head && !r_async.shutting_down)
+        while (!r_async.pending_head && !r_async.work_head && !r_async.shutting_down)
             SDL_CondWait(r_async.work_cond, r_async.lock);
+        if (r_async.work_head) { /* also while shutting down: its owner may be waiting */
+            rWork_t *work = r_async.work_head;
+            r_async.work_head = work->next;
+            if (!r_async.work_head) r_async.work_tail = NULL;
+            work->next = NULL, work->state = R_WORK_RUNS;
+            SDL_UnlockMutex(r_async.lock);
+            work->run(work->ud);
+            SDL_LockMutex(r_async.lock);
+            work->state = R_WORK_DONE;
+            SDL_CondBroadcast(r_async.done_cond);
+            SDL_UnlockMutex(r_async.lock);
+            continue;
+        }
         if (r_async.shutting_down) {
             SDL_UnlockMutex(r_async.lock);
             return 0;
@@ -250,6 +264,48 @@ static void R_EnqueueJob(rAsyncJob_t *job) {
     SDL_UnlockMutex(r_async.lock);
 }
 
+void R_QueueWork(rWork_t *work) {
+    work->next = NULL;
+    if (!R_EnsureAsyncPool()) {
+        work->run(work->ud);
+        work->state = R_WORK_DONE;
+        return;
+    }
+    SDL_LockMutex(r_async.lock);
+    work->state = R_WORK_WAITS;
+    if (r_async.work_tail) r_async.work_tail->next = work;
+    else r_async.work_head = work;
+    r_async.work_tail = work;
+    SDL_CondSignal(r_async.work_cond);
+    SDL_UnlockMutex(r_async.lock);
+}
+
+bool R_WorkDone(rWork_t const *work) {
+    if (!r_async.initialized) return work->state == R_WORK_DONE;
+    SDL_LockMutex(r_async.lock);
+    bool const done = work->state == R_WORK_DONE;
+    SDL_UnlockMutex(r_async.lock);
+    return done;
+}
+
+void R_FinishWork(rWork_t *work) {
+    if (!r_async.initialized) return; /* the pool ends with nothing left in it */
+    SDL_LockMutex(r_async.lock);
+    if (work->state == R_WORK_WAITS) {
+        rWork_t *before = NULL;
+        for (rWork_t *other = r_async.work_head; other != work; other = other->next) before = other;
+        if (before) before->next = work->next;
+        else r_async.work_head = work->next;
+        if (r_async.work_tail == work) r_async.work_tail = before;
+        work->next = NULL, work->state = R_WORK_DONE;
+        SDL_UnlockMutex(r_async.lock);
+        work->run(work->ud);
+        return;
+    }
+    while (work->state == R_WORK_RUNS) SDL_CondWait(r_async.done_cond, r_async.lock);
+    SDL_UnlockMutex(r_async.lock);
+}
+
 bool R_QueueModelLoad(cstring_t filename, bool optional, void (*on_done)(model_t *model, void *ud), void *ud) {
     if (!filename || !*filename || !R_EnsureAsyncPool()) return false;
     rAsyncJob_t *job = calloc(1, sizeof(*job));
@@ -301,16 +357,20 @@ uint32_t R_PollAsyncLoads(double budget_ms) {
             continue;
         }
         if (job->kind == R_ASYNC_JOB_TEXTURE) {
+            R_LoadBegins();
             texture_t *tex = R_CommitDecodedTexture(job->filename, &job->tex_candidates, &job->dec_tex);
+            R_LoadEnds(job->filename);
             void (*cb)(texture_t *, void *) = job->tex_done;
             void *ud = job->ud;
             free(job);
             if (cb) cb(tex, ud);
         } else {
             PATHSTR resolved = { 0 };
+            R_LoadBegins();
             model_t *m = job->dec_model ? R_FinalizeDecodedModel(job->dec_model, resolved, sizeof(resolved)) : NULL;
             job->dec_model = NULL;
             model_t *reg = R_RegisterLoadedModelEntry(job->filename, resolved, m, job->optional);
+            R_LoadEnds(job->filename);
             void (*cb)(model_t *, void *) = job->model_done;
             void *ud = job->ud;
             free(job);

@@ -42,8 +42,99 @@ static struct {
     bool enabled, gpu_ok, ext, active;
 } r_prof;
 static char const *const r_pass_names[RP_COUNT] = {
-    "other", "fog", "shadow", "world", "entities", "alpha", "particles", "scale", "ui", "swap", "sleep"
+    "other", "fog", "shadow", "world", "entities", "alpha", "particles", "scale", "ui", "swap", "client", "lamps", "foliage", "depth",
+    "ao", "water"
 };
+
+/* What every frame is counted for, profiling or not (frameStats_t). */
+static struct {
+    uint64_t cpu[RP_COUNT], mark, load_start, load;
+    renderPass_t pass;
+    uint32_t loads, depth;
+    char loaded[96];
+} r_parts;
+
+static void R_PartEnds(renderPass_t next) {
+    uint64_t const now = SDL_GetPerformanceCounter();
+    if (r_parts.mark) r_parts.cpu[r_parts.pass] += now - r_parts.mark;
+    r_parts.mark = now, r_parts.pass = next;
+}
+
+#ifndef BZ_VULKAN
+/* r_profile 3: the chip's time for each part, from time stamps, as the Vulkan backend always takes them. */
+#define R_STAMPS 48 // of a frame
+#define R_STAMP_FRAMES 6
+#define R_GPU_TIMESTAMP 0x8E28 // GL token; TIMESTAMP of glQueryCounter
+static struct {
+    void (R_GPU_CALL *gen)(GLsizei, GLuint *);
+    void (R_GPU_CALL *stamp)(GLuint, GLenum);
+    void (R_GPU_CALL *result)(GLuint, GLenum, GLuint64 *);
+    GLuint ids[R_STAMP_FRAMES][R_STAMPS];
+    uint8_t part[R_STAMP_FRAMES][R_STAMPS];
+    uint32_t count[R_STAMP_FRAMES], frame;
+    float parts[RP_COUNT];
+    bool tried, on;
+} r_stamps;
+
+static void R_StampPart(renderPass_t pass) {
+    uint32_t const f = r_stamps.frame, at = r_stamps.count[f];
+    if (!r_stamps.on || at >= R_STAMPS || (at && r_stamps.part[f][at - 1] == pass)) return;
+    r_stamps.stamp(r_stamps.ids[f][at], R_GPU_TIMESTAMP);
+    r_stamps.part[f][at] = pass, r_stamps.count[f]++;
+}
+
+/* Reads the oldest frame, whose queries the new one takes. */
+static float R_StampFrame(void) {
+    float sum = 0;
+    if (!r_stamps.tried && ri.CvarString && atoi(ri.CvarString("r_profile", "0")) == 3) {
+        void *const procs[] = { SDL_GL_GetProcAddress("glGenQueries"), SDL_GL_GetProcAddress("glQueryCounter"),
+                                SDL_GL_GetProcAddress("glGetQueryObjectui64v") };
+        memcpy(&r_stamps.gen, procs, sizeof(procs));
+        r_stamps.tried = true, r_stamps.on = procs[0] && procs[1] && procs[2];
+        if (r_stamps.on) r_stamps.gen(R_STAMP_FRAMES * R_STAMPS, r_stamps.ids[0]);
+    }
+    if (!r_stamps.on) return 0;
+    uint32_t const f = r_stamps.frame = (r_stamps.frame + 1) % R_STAMP_FRAMES;
+    GLuint64 last = 0, next;
+    memset(r_stamps.parts, 0, sizeof(r_stamps.parts));
+    FOR_LOOP(i, r_stamps.count[f]) {
+        r_stamps.result(r_stamps.ids[f][i], R_GPU_RESULT, &next);
+        if (i) r_stamps.parts[r_stamps.part[f][i - 1]] += (float)((double)(next - last) / 1e6), sum += (float)((double)(next - last) / 1e6);
+        last = next;
+    }
+    r_stamps.count[f] = 0;
+    return sum;
+}
+#endif
+
+void R_LoadBegins(void) {
+    if (!r_parts.depth++) r_parts.load_start = SDL_GetPerformanceCounter();
+}
+
+void R_LoadEnds(char const *name) {
+    r_parts.loads++;
+    snprintf(r_parts.loaded, sizeof(r_parts.loaded), "%s", name);
+    if (!--r_parts.depth) r_parts.load += SDL_GetPerformanceCounter() - r_parts.load_start;
+}
+
+void R_ProfileParts(frameStats_t *stats) {
+    static char loaded[sizeof(r_parts.loaded)];
+    double const ms = 1000.0 / (double)SDL_GetPerformanceFrequency();
+    R_PartEnds(RP_OTHER);
+    stats->num_parts = RP_COUNT, stats->part_names = r_pass_names;
+    FOR_LOOP(i, RP_COUNT) stats->part_ms[i] = (float)(ms * (double)r_parts.cpu[i]);
+#ifdef BZ_VULKAN
+    memcpy(stats->part_gpu_ms, VKR_PartsMs(), RP_COUNT * sizeof(float));
+    stats->memory_ms = VKR_TakeMemoryMs();
+#else
+    stats->gpu_ms = R_StampFrame();
+    memcpy(stats->part_gpu_ms, r_stamps.parts, sizeof(r_stamps.parts));
+#endif
+    memcpy(loaded, r_parts.loaded, sizeof(loaded));
+    stats->loads = r_parts.loads, stats->load_ms = (float)(ms * (double)r_parts.load), stats->loaded = loaded;
+    memset(r_parts.cpu, 0, sizeof(r_parts.cpu));
+    r_parts.loads = 0, r_parts.load = 0, r_parts.loaded[0] = '\0';
+}
 
 /* Each context owns its queries; disabling profiling and video restart release pending names too. */
 void R_ProfileShutdown(void) {
@@ -122,6 +213,12 @@ static void R_ProfilePoll(void) {
 
 /* CPU passes stay separate; one GPU interval spans all submission, ending before presentation. */
 void R_ProfileStage(renderPass_t pass) {
+    R_PartEnds(pass);
+#ifdef BZ_VULKAN
+    VKR_TimePart(pass);
+#else
+    R_StampPart(pass);
+#endif
     if (!r_prof.enabled) return;
     uint64_t now = SDL_GetPerformanceCounter();
     r_prof.cpu[r_prof.pass] += now - r_prof.mark;
@@ -170,6 +267,7 @@ void R_ProfileParticles(particlePerf_t const *stats) {
 
 /* CPU times are submission/wait wall times, GPU times are delayed valid sampled-frame means. */
 void R_ProfileEndFrame(void) {
+    R_PartEnds(RP_SLEEP); /* the client's, until the next frame begins */
     if (!r_prof.enabled) return;
     uint64_t now = SDL_GetPerformanceCounter();
     r_prof.cpu[r_prof.pass] += now - r_prof.mark;

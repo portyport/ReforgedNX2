@@ -38,7 +38,20 @@ Make the folder `switch/reforged-nx` on the SD card and fill it like this:
 * You don't need `_retail_` or anything else from the install.
 * Copy, don't move. Your PC install stays as it is.
 
-A card reader is the fastest way. Over USB, there is a small script that can pick up a broken copy where it stopped. Run it from the folder of this repository, with the console connected and its SD card visible in Explorer:
+You can put the SD card in a card reader, or copy over a USB cable.
+
+### Over USB
+
+We recommend [NS2xUSBDirect](https://github.com/blueshockz47/NS2xUSBDirect) by blueshockz47. It's a homebrew app that makes the SD card show up on your PC, with nothing to install there.
+
+1. Get the install ZIP from its [releases page](https://github.com/blueshockz47/NS2xUSBDirect/releases) and copy the `switch` folder in it to the SD card.
+2. Start NS2xUSBDirect on the console.
+3. Take the console out of the dock and connect the bottom USB-C port to your PC. Use a data cable, not one that only charges.
+4. On Windows, open **This PC > Nintendo Switch 2 > SD Card** and copy the files into `switch/reforged-nx`.
+
+Keep the app open and the cable in until the copy is done. It doesn't replace files that are already there, so delete the old `reforged.nro` before you copy a new one.
+
+If a long copy breaks off, this script carries on where it stopped. Run it from the folder of this repository while the SD card is visible in Explorer:
 
 ```powershell
 .\port\switch2\tools\deploy-switch2.ps1 -Path build\switch2\reforged.nro

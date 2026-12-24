@@ -3,6 +3,8 @@
 #include <inttypes.h>
 
 #define FPS_SAMPLE_MS 500 // milliseconds; refresh twice a second so the numbers stay readable
+#define FPS_SLOW_MS 40 // milliseconds; a frame of as many is one a player sees
+#define FPS_SLOW_LINES 6 // of them in the log for each line of the frame rate
 #define FPS_GLYPH 8 // pixels; DrawString uses the renderer's square system font
 #define FPS_STEP 12 // pixels; leave four pixels between text rows
 
@@ -35,27 +37,51 @@ static struct {
 
 void CL_CountLogic(double ms) { logic.sum += ms, logic.last = ms, logic.longest = MAX(logic.longest, ms), logic.count++; }
 
+static void SCR_LogParts(char const *what, double const *sum, frameStats_t const *stats, uint32_t frames) {
+    fprintf(stderr, "[parts] %s:", what);
+    for (uint32_t i = 0; i < stats->num_parts; i++)
+        if (sum[i] / frames >= 0.05) fprintf(stderr, " %s %.1f", stats->part_names[i], sum[i] / frames);
+    fputc('\n', stderr);
+}
+
+/* A frame that took much longer than those around it, and what of. */
+static void SCR_LogSlow(uint32_t msec, frameStats_t const *stats) {
+    fprintf(stderr, "[slow] a frame of %u ms, %.1f of it waiting, %.1f for memory, %.1f for %u loads", (unsigned)msec,
+            stats->wait_ms, stats->memory_ms, stats->load_ms, (unsigned)stats->loads);
+    if (stats->loads) fprintf(stderr, " (the last: %s)", stats->loaded);
+    for (uint32_t i = 0; i < stats->num_parts; i++)
+        if (stats->part_ms[i] >= 2) fprintf(stderr, ", %s %.1f", stats->part_names[i], stats->part_ms[i]);
+    fputc('\n', stderr);
+}
+
 /* The frame rate of a game in the log, for a player's report: a line every scr_fps_log seconds of it. Whichever of the
  * chip, the drawing thread without its waits, and the logic is near the frame's time holds the game back. */
 static void SCR_LogFPS(uint32_t msec) {
     static fpsSample_t sample;
     static uint64_t draws;
-    static double gpu, wait;
+    static double gpu, wait, part[FRAME_PARTS], part_gpu[FRAME_PARTS];
+    static uint32_t slow; /* lines of slow frames since the last of all */
     uint32_t const every = (uint32_t)MAX(Cvar_Integer("scr_fps_log", 0), 0) * 1000;
     if (!every || cls.state != ca_active) {
-        sample = (fpsSample_t){0}, draws = 0, gpu = wait = 0;
+        sample = (fpsSample_t){0}, draws = 0, gpu = wait = 0, slow = 0;
+        memset(part, 0, sizeof(part)), memset(part_gpu, 0, sizeof(part_gpu));
         return;
     }
     sample.frames++, sample.elapsed += msec, sample.slowest = MAX(sample.slowest, msec);
     frameStats_t const stats = re.GetFrameStats();
     draws += stats.draws, gpu += stats.gpu_ms, wait += stats.wait_ms;
+    for (uint32_t i = 0; i < stats.num_parts; i++) part[i] += stats.part_ms[i], part_gpu[i] += stats.part_gpu_ms[i];
+    if (msec >= FPS_SLOW_MS && msec * (sample.frames - 1) > 2 * (sample.elapsed - msec) && slow++ < FPS_SLOW_LINES) SCR_LogSlow(msec, &stats);
     if (sample.elapsed < every) return;
     fprintf(stderr, "[fps] %.1f a second over %.0f s, slowest frame %u ms, %.0f draw calls, graphics chip %.1f ms, 3D at %d%%, "
             "drawing thread %.1f ms and %.1f ms of waiting, logic %.1f ms, longest %.1f ms\n",
             1000.0 * sample.frames / sample.elapsed, sample.elapsed / 1000.0, (unsigned)sample.slowest,
             (double)draws / sample.frames, gpu / sample.frames, stats.scale,
             (sample.elapsed - wait) / sample.frames, wait / sample.frames, logic.count ? logic.sum / logic.count : 0, logic.longest);
-    sample = (fpsSample_t){0}, draws = 0, gpu = wait = 0;
+    if (gpu > 0) SCR_LogParts("chip", part_gpu, &stats, sample.frames);
+    if (stats.num_parts) SCR_LogParts("drawing thread, waits included", part, &stats, sample.frames);
+    sample = (fpsSample_t){0}, draws = 0, gpu = wait = 0, slow = 0;
+    memset(part, 0, sizeof(part)), memset(part_gpu, 0, sizeof(part_gpu));
     logic.sum = logic.longest = 0, logic.count = 0;
 }
 

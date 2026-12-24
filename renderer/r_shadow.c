@@ -176,6 +176,27 @@ void R_ShutdownShadows(void) {
     tr.shadow_ready = false;
 }
 
+static shownCasters_t shown;
+
+bool R_CasterCounts(shownCasters_t const *by, sphere3_t const *caster) {
+    if (by->reach > 0.0f) {
+        vec3_t const away = Vector3_sub(&caster->center, &by->lamp);
+        float const far = by->reach + caster->radius;
+        return Vector3_lengthsq(&away) < far * far;
+    }
+    float const down = MAX(caster->center.z + caster->radius - by->floor, 0.0f);
+    vec3_t const foot = { caster->center.x + by->way.x * down, caster->center.y + by->way.y * down, caster->center.z - down };
+    FOR_LOOP(i, FRUSTUM_NUM_PLANES) {
+        plane3_t const *p = by->camera.planes + i;
+        float const from = p->a * caster->center.x + p->b * caster->center.y + p->c * caster->center.z + p->d;
+        float const to = p->a * foot.x + p->b * foot.y + p->c * foot.z + p->d;
+        if (MAX(from, to) <= -caster->radius) return false;
+    }
+    return true;
+}
+
+bool R_CasterShows(sphere3_t const *caster) { return R_CasterCounts(&shown, caster); }
+
 /* Casters only (models, and whatever terrain the game renderer's R_DrawWorld casts); only the colour pass emits
  * particles and events. Casters are culled against what the light sees, so an off-screen tree still shades the
  * ground in view. The game renderer opens its per-view pose and instance caches here; the colour pass reuses them. */
@@ -195,12 +216,35 @@ static void R_DrawCasters(void) {
     tr.render_phase = RENDER_PHASE_SOLID;
 }
 
+/* r_early_depth: what hides the ground and other models is drawn into the depth buffer first, so that the chip shades few
+ * pixels that something covers later; the light of the Reforged graphics is most of what a pixel costs. Only what is sure
+ * to be drawn solid counts: instanced models, and of a cutout its full texels. It lies a little behind the surface that
+ * the colour pass draws, which decides alone how the picture looks. */
+void R_DrawEarlyDepth(void) {
+    if (tr.scene.mode != LIGHTING_HD || (tr.viewDef.rdflags & (RDF_NOWORLDMODEL | RDF_NOFRUSTUMCULL)) ||
+        !R_CvarEnabled("r_early_depth", "1")) return;
+    R_ProfileStage(RP_DEPTH);
+    tr.render_phase = RENDER_PHASE_LIGHTS, tr.early_depth = true;
+    R_Call(glEnable, GL_POLYGON_OFFSET_FILL);
+    R_Call(glPolygonOffset, 1.0f, 2.0f);
+    R_Call(glColorMask, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    R_DrawEntities();
+    R_Call(glColorMask, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    R_Call(glDisable, GL_POLYGON_OFFSET_FILL);
+    R_Call(glPolygonOffset, 0.0f, 0.0f);
+    tr.render_phase = RENDER_PHASE_SOLID, tr.early_depth = false;
+    R_ProfileStage(RP_WORLD);
+}
+
 void R_RenderShadowMap(void) {
     vec3_t to_light;
     if (!R_EnsureShadowTarget()) return;
     R_ProfileStage(RP_SHADOW);
     to_light = R_ShadowLightDir();
     R_FitShadowMatrix(&tr.viewDef, &to_light, &tr.viewDef.lightMatrix);
+    shown.camera = tr.viewDef.frustum, shown.reach = 0.0f;
+    shown.way = (vec3_t){ -to_light.x / to_light.z, -to_light.y / to_light.z, -1.0f };
+    shown.floor = tr.viewDef.target.z - SHADOW_GROUND_MARGIN;
     R_DrawCasters();
     tr.shadow_ready = true;
 }
@@ -230,7 +274,7 @@ void R_RenderPointShadows(void) {
     R_ActiveTexture(GL_TEXTURE0);
     if (!most || (tr.viewDef.rdflags & (RDF_USE_ENTITY_CAMERA | RDF_NOWORLDMODEL)) || R_ShadowMode() == SHADOWS_OFF) return;
     if (!point_map && !(point_map = R_MakeShadowTarget(POINT_SHADOW_SIDE))) return;
-    R_ProfileStage(RP_SHADOW);
+    R_ProfileStage(RP_LAMPS);
     uint32_t const count = R_ShadowPointLights(lights, most);
     FOR_LOOP(i, count) {
         int const owner = lights[i].owner;
@@ -239,6 +283,8 @@ void R_RenderPointShadows(void) {
         if (holder) holder->flags |= RF_HIDDEN;
         point_tile = i + 1;
         tr.viewDef.lightMatrix = R_PointShadowMatrix(&lights[i].pos);
+        shown.lamp = lights[i].pos;
+        shown.reach = lights[i].falloff[0] > 0.0f ? MAX(R_OmniLightReachRadius(lights + i, HD_LAMP_DARK), 1.0f) : 1e9f;
         R_DrawCasters();
         if (holder) holder->flags = flags;
     }

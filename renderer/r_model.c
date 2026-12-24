@@ -94,7 +94,9 @@ static model_t *R_LoadRegisteredModelPath(cstring_t modelFilename, bool cache_mi
         ri.error("R_LoadModel: MAX_MOD_KNOWN (%u) reached", MAX_MOD_KNOWN);
         return cache_missing ? R_LoadEmptyModel(modelFilename, "model registry exhausted") : NULL;
     }
+    R_LoadBegins();
     model = R_LoadModel(modelFilename);
+    R_LoadEnds(modelFilename);
     if (!model && !cache_missing) return NULL;
     if (!model) model = R_LoadEmptyModel(modelFilename, R_GameNamesNoAsset(modelFilename) ? NULL : "not found");
     snprintf(entry->name, sizeof(entry->name), "%s", modelFilename);

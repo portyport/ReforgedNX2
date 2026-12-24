@@ -342,6 +342,7 @@ bool MDLX_ApplyLayerState(mdxLayerState_t const *state) {
             R_Call(glDepthMask, GL_FALSE);
         }
     }
+    if (tr.early_depth && shader->state.alphaCutoff > 0.0f) shader->state.alphaCutoff = ALPHA_FULL; /* the rest blends */
     MDLX_ApplyLayerFlags(layer);
     shader->state.unshaded = state->unshaded;
     shader->state.fogEnable = tr.viewDef.fogEnable && !state->additive &&
@@ -615,8 +616,7 @@ bool MDLX_ModelHasAlphaWork(renderEntity_t const *entity, mdxModel_t const *mode
 /* uViewProjection/uTextureMatrix/uLightMatrix/fog uniforms are the same for every entity drawn within one
  * R_DrawEntities pass (one view). Re-uploading them per-instance was pure overhead; skip when unchanged. */
 void MDLX_UseView(modelProg_t *shader) {
-    GLfloat const *viewProjectionMatrix =
-        tr.render_phase == RENDER_PHASE_LIGHTS ? tr.viewDef.lightMatrix.v : tr.viewDef.viewProjectionMatrix.v;
+    GLfloat const *viewProjectionMatrix = R_PassMatrix()->v;
     static struct {
         GLfloat vp[16];
         mat4_t tex, light;
@@ -679,6 +679,8 @@ void MDX_RenderModel(renderEntity_t const *entity,
             return;
         if (!Frustum_ContainsBox(&tr.viewDef.frustum, &model->bounds.box, transform))
             return;
+        if (tr.early_depth ? !R_AreaExplored(&sphere.center, sphere.radius)
+                           : tr.render_phase == RENDER_PHASE_LIGHTS && !R_CasterShows(&sphere)) return;
     }
 
     /* Retain the stable scene identity when animation remapping substitutes
@@ -701,7 +703,7 @@ void MDX_RenderModel(renderEntity_t const *entity,
     MDLX_PushEntityAnimationTime(entity, &animation_time_scope);
     mdxEntityDraw_t const draw = { .scene = scene_entity, .entity = entity, .model = model, .transform = transform };
     if (tr.render_phase == RENDER_PHASE_ALPHA) MDLX_SceneNextModel((entity->flags & RF_NO_FOGOFWAR) != 0);
-    if (MDLX_InstanceSubmit(&draw)) {
+    if (MDLX_InstanceSubmit(&draw) || tr.early_depth) {
         /* The instance's pose is bound in the solid pass; particles read it. Ribbons are never instanced. */
         if (tr.render_phase == RENDER_PHASE_SOLID)
             MDLX_RenderParticleEmitters(entity, model, transform);

@@ -98,6 +98,7 @@ const shader_desc_t sd_ground_hd = {
         "    vec3 t = (dx * uy.y - dy * ux.y) * sign(turn), down = (dy * ux.x - dx * uy.x) * sign(turn);\n"
         "    n = hd_normal(n, vec4(t, dot(cross(n, t), down) > 0.0 ? -1.0 : 1.0), texture(u_normalMap, v_texcoord).rg, 1.0);\n"
         "  }\n"
+        "  if ((u_material & " R_GLSL_INT(BZ_HD_LAID) ") != 0 && col.a <= 0.0) return vec4(0.0);\n"
         "  float visible = u_shadowMode == SHADOW_RECEIVE ? shadow_visibility(u_shadowmap, v_shadow) : 1.0;\n"
         "  vec3 lit = hd_shade(hd_linear(col.rgb) * HD_GROUND_GAIN, orm, n, view, v_worldPos, visible,\n"
         "                      (u_material & HD_HAS_ORM) != 0, HD_GROUND_SHARE);\n"

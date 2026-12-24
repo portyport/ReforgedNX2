@@ -58,7 +58,9 @@ static void Report(bool always) {
 
 /* Memory of a type; when there is none, once more after everything that can be given back was. */
 static VkResult Allocate(VkMemoryAllocateInfo const *info, VkDeviceMemory *memory) {
+    uint64_t const start = SDL_GetPerformanceCounter();
     VkResult result = vkAllocateMemory(vkr.device, info, NULL, memory);
+    VKR_CountMemory(start);
     if (result == VK_SUCCESS) return result;
     Rescue();
     result = vkAllocateMemory(vkr.device, info, NULL, memory);
@@ -86,7 +88,9 @@ static void MakeSlab(uint32_t size, slab_t *slab) {
     if (type < 0) type = MemoryType(need.memoryTypeBits, host);
     VkMemoryAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = need.size,
                                   .memoryTypeIndex = (uint32_t)MAX(type, 0) };
+    uint64_t const start = SDL_GetPerformanceCounter();
     VkResult result = vkAllocateMemory(vkr.device, &info, NULL, &slab->memory);
+    VKR_CountMemory(start);
     /* A desktop card's window into its own memory may be small: go on in the computer's. */
     if (result != VK_SUCCESS && (type = MemoryType(need.memoryTypeBits, host)) >= 0) {
         info.memoryTypeIndex = (uint32_t)type;

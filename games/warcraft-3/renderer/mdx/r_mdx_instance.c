@@ -240,6 +240,7 @@ bool MDLX_InstanceSubmit(mdxEntityDraw_t const *draw) {
     renderEntity_t const *entity = draw->entity;
     mdxModel_t const *model = draw->model;
     bool const solid = tr.render_phase != RENDER_PHASE_ALPHA; /* the shadow and solid passes draw opaque layers */
+    bool const casts = tr.render_phase == RENDER_PHASE_LIGHTS;
     uint32_t index, base, palette, worst, skin_slot, lights;
     color32_t const color = (entity->tint_valid || entity->tint.a) ? entity->tint : COLOR32_WHITE;
 
@@ -307,7 +308,8 @@ bool MDLX_InstanceSubmit(mdxEntityDraw_t const *draw) {
             mdxMaterialLayer_t const *layer = &material->layers[layerID];
             float alpha;
             /* A layer blended over a solid one casts nothing (MDLX_SetLayerBlend). */
-            if (tr.render_phase == RENDER_PHASE_LIGHTS && MDLX_IsBlendedLayer(layer)) continue;
+            if (casts && MDLX_IsBlendedLayer(layer)) continue;
+            if (tr.early_depth && (layerID || (layer->flags & (MODEL_GEO_NO_DEPTH_TEST | MODEL_GEO_NO_DEPTH_SET)))) continue;
             if (layer->alpha || material->alpha) {
                 alpha = MDLX_EvaluateLayerAlpha(model, material, layer, entity->frame);
             } else {
@@ -321,9 +323,13 @@ bool MDLX_InstanceSubmit(mdxEntityDraw_t const *draw) {
             mdxHdLayer_t hd;
             MDLX_HdLayer(&(mdxHdSource_t){ .model = model, .layer = layer, .frame = entity->frame, .skin = skin,
                                            .team = TEAM_INDEX(entity->team), .skin_slot = skin_slot }, &texture, &hd);
+            if (casts) { /* what does not reach the depth map must not split a batch */
+                hd = (mdxHdLayer_t){ .team = tr.texture[TEX_WHITE] };
+                if (R_AlphaCutoff(layer->blendMode) <= 0.0f) texture = tr.texture[TEX_WHITE];
+            }
             if (!MDLX_InstanceQueue(&MAKE(mdxInstanceDraw_t, .model = model, .geoset = geoset, .mesh = MDX_DetailMesh(geoset, coarse),
                     .material = material, .layer = layerID, .base = base, .palette = palette, .lights = lights, .seq = inst.seq++,
-                    .unshaded = force_unshaded || (layer->flags & MODEL_GEO_UNSHADED), .boundary = boundary,
+                    .unshaded = !casts && (force_unshaded || (layer->flags & MODEL_GEO_UNSHADED)), .boundary = boundary,
                     .texture = texture, .hd = hd,
                     .color = { geoset_color.x, geoset_color.y, geoset_color.z, geoset_color.w * alpha })))
                 return true; /* allocation failure is logged; the entity's remaining layers are lost */

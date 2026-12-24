@@ -1370,6 +1370,7 @@ bool R_BlightedCorner(uint32_t x, uint32_t y) {
 void R_DrawBlightLayer(void) {
     if (!blight_layer_valid || !blight_layer.buffer) return;
     R_HdBindGround(blight_layer.texture);
+    tr.shader_default.state.material |= BZ_HD_LAID;
     R_ApplyShader(&tr.shader_default);
     R_DrawBuffer(blight_layer.buffer, blight_layer.num_vertices);
 }

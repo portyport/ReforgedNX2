@@ -1807,13 +1807,16 @@ void R_DrawWorld(void) {
         R_SolidVisibilityBegin();
         if (!(tr.viewDef.rdflags & RDF_NOWORLDMODEL) && !wc3_lights_collected) R_W3CollectSceneLights();
         wc3_lights_collected = false;
+        R_DrawEarlyDepth();
     }
     _W3M_DrawWorld();
     /* HUD models and cursors render in their own no-world views. Keep the
      * terrain update above, but do not replay world decals or child effects
      * into those views; both belong to the actual scene's solid pass. */
     if (tr.viewDef.rdflags & RDF_NOWORLDMODEL) return;
+    R_ProfileStage(RP_FOLIAGE);
     R_DrawFoliage();
+    R_ProfileStage(RP_WORLD);
     R_W3DrawEventSplats(false);
     R_W3DrawEventSpawns(false, NULL, 0);
 }
@@ -1867,7 +1870,9 @@ static uint32_t test_wc3_alpha_model_skips;
 void R_DrawAlphaSurfaces(void) {
     if (!(tr.viewDef.rdflags & RDF_NOWORLDMODEL)) {
         R_W3DrawEventSplats(true);
+        R_ProfileStage(RP_WATER);
         _W3M_DrawAlphaSurfaces();
+        R_ProfileStage(RP_ALPHA);
         R_LightningDraw();
         R_WeatherEmit();
         MDLX_FinishPopcorn();
