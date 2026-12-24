@@ -8,6 +8,8 @@
 
 This is a homebrew engine that plays Warcraft III on the Switch 2. It runs natively, not through an emulator, and loads the game files you copy over from your PC install.
 
+It is currently built for version **3.0.1.24371** of the game.
+
 * Reign of Chaos and The Frozen Throne in one app, with every campaign on one screen.
 * All three graphics modes from the current PC version: **Classic**, **Reforged** and **Definitive Edition**.
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
@@ -24,7 +26,7 @@ This is a homebrew engine that plays Warcraft III on the Switch 2. It runs nativ
 | | |
 |---|---|
 | Console | A Nintendo Switch 2 that runs homebrew through [kaiHEN](https://github.com/ouncebrew/kaihen) |
-| Game | Your own copy of Warcraft III: Reforged, installed on a PC. Tested with version `3.0.1.24371` |
+| Game | Your own copy of Warcraft III: Reforged, installed on a PC. Currently built for version `3.0.1.24371` |
 | SD card | About 35 GB free |
 | `reforged.nro` | There is no download yet, so you [build it yourself](docs/BUILDING.md) |
 
@@ -73,8 +75,6 @@ These aren't planned:
 * **Battle.net.** No online play, matchmaking, ladder or account features through Blizzard's servers.
 * **Forsaken Kingdom campaign.** Its maps look encrypted, and this project doesn't break protection.
 * **World Editor.** You can play custom maps but not make them.
-* **PC-only options**, such as picking a graphics driver.
-* **Older versions of the game.** Only the current Reforged version is tested.
 
 ## Controls
 
