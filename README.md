@@ -105,9 +105,16 @@ While you hold ZL, ZR or R, the button for each command is shown on screen.
 
 Open an issue with the map, the graphics mode, what you did, and `reforged.log` from `/switch/reforged-nx/`. Check the log for anything private first. **Please don't ask for, link to, or attach game files.**
 
+## What this project added
+
+* **Reforged and Definitive graphics.** The original engine only had Classic. The lighting, materials, water, plants, particle effects and facial animation were all written for this project.
+* **A Vulkan renderer**, which the Switch 2 version runs on.
+* **The Switch 2 port**, with its own controller layout and Joy-Con mouse support.
+* **Support for game version 3.0.1.**
+
 ## Built off the backs of kings
 
-* **[open-work-work](https://github.com/saschb2b/open-work-work)** by saschb2b and contributors. This is a fork of their engine, and most of the game logic here is theirs. It also runs on Linux, Windows, Android and Steam Deck.
+* **[open-work-work](https://github.com/saschb2b/open-work-work)** by saschb2b and contributors. This is a fork of their engine. Most of the game logic is theirs, and so is the Classic renderer we built on.
 * **[openwarcraft3](https://github.com/corepunch/openwarcraft3)** by corepunch, the engine open-work-work itself grew from.
 * **[W3AndroidEngine / Warsmash Reforged](https://github.com/nikoltu/W3AndroidEngine)** by nikoltu, which carries on Retera's Warsmash. It showed how the newer Reforged formats behave. It was used as a reference only, and none of its code is in here.
 * **[kaiHEN](https://github.com/ouncebrew/kaihen)**, **[libounce](https://github.com/ouncebrew/libounce)** and **[OunceVK](https://github.com/ouncebrew/ouncevk)** by ouncebrew, for Switch 2 homebrew and the Vulkan driver.
