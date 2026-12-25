@@ -2,6 +2,7 @@
 #include "cl_hud_scale.h"
 #include "cl_control_groups.h"
 #include "cl_peers.h"
+#include "cl_window.h"
 #include "cl_replay.h"
 #include "ui_layout.h"
 #include "client/cl_editor.h"
@@ -93,6 +94,7 @@ typedef struct {
     uint32_t group_ms;
     bool releasing;          /* the pad went away: "-" verbs only let go */
     uint32_t card_repeat_ms; /* when a held D-pad steps again */
+    int menu_dpad;           /* the direction, from 1, pressed last in a window; 0 none */
     uint32_t painted[CL_SELECTION_CANDIDATE_LIMIT];
     uint32_t painted_count;
 } gamepadState_t;
@@ -937,11 +939,41 @@ static void CL_GamepadFaceB(bool down, uint32_t time) {
     }
 }
 
+static void CL_PadMenuPoint(vec2_t to) {
+    uiCanvas_t const *canvas = CL_Canvas();
+    mouse.origin = (vec2_t){ canvas->scene.w > 0.0f ? to.x * canvas->window.width / canvas->scene.w : 0.0f,
+                             canvas->scene.h > 0.0f ? to.y * canvas->window.height / canvas->scene.h : 0.0f };
+    CL_GamepadDispatchPointer(SDL_MOUSEMOTION, 0, (int)mouse.origin.x, (int)mouse.origin.y);
+}
+
+/* The pointer to the next control of the dialog over the game; false with nowhere to go. */
+static bool CL_PadMenuMove(int d, bool held) {
+    vec2_t const from = SCR_ScreenToUI((int)mouse.origin.x, (int)mouse.origin.y);
+    vec2_t to;
+    if (!(CL_WindowModalActive() ? CL_WindowGamepadNavigate(d, from, &to, held) : SCR_GamepadNavigate(d, from, &to))) return false;
+    CL_PadMenuPoint(to);
+    return true;
+}
+
+/* A held D-pad goes on by itself, on the command card and in the window it was pressed in. */
+static void CL_PadHeldDpad(void) {
+    bool const card = CL_PadCardReady() && SCR_PadCardActive();
+    vec2_t to;
+    if (CL_WindowPadPopupClosed(SCR_ScreenToUI((int)mouse.origin.x, (int)mouse.origin.y), &to)) CL_PadMenuPoint(to);
+    if ((!card && !CL_WindowModalActive()) || gamepad.y || (int32_t)(SDL_GetTicks() - gamepad.card_repeat_ms) < 0) return;
+    FOR_LOOP(d, 4) if (gamepad.down_dpad[d] && (card || gamepad.menu_dpad == d + 1)) {
+        if (card) SCR_PadCardMove(d);
+        else CL_PadMenuMove(d, true);
+        gamepad.card_repeat_ms = SDL_GetTicks() + CL_PAD_CARD_REPEAT_MS;
+        return;
+    }
+}
+
 static void CL_GamepadDpad(int d, bool down, uint32_t time) {
     /* Up=0, right=1, down=2, left=3. Groups occupy 1..4 in this order. */
     if (down) {
         if (gamepad.down_dpad[d]) return;
-        gamepad.down_dpad[d] = true; gamepad.dpad_pressed[d] = time;
+        gamepad.down_dpad[d] = true; gamepad.dpad_pressed[d] = time; gamepad.menu_dpad = 0;
         gamepad.dpad_group_assigned[d] = false;
         if (gamepad.rt) gamepad.rt_used = true;
         if (gamepad.start) {
@@ -974,20 +1006,9 @@ static void CL_GamepadDpad(int d, bool down, uint32_t time) {
                     return;
                 }
             }
-            vec2_t dest_ui;
-            vec2_t const from_ui = SCR_ScreenToUI((int)mouse.origin.x, (int)mouse.origin.y);
-            bool const navigated = CL_WindowModalActive()
-                ? CL_WindowGamepadNavigate(d, from_ui, &dest_ui)
-                : SCR_GamepadNavigate(d, from_ui, &dest_ui);
-            uiCanvas_t const *canvas = CL_Canvas();
-            vec2_t const dest_pixels = {
-                canvas->scene.w > 0.0f ? dest_ui.x * canvas->window.width / canvas->scene.w : 0.0f,
-                canvas->scene.h > 0.0f ? dest_ui.y * canvas->window.height / canvas->scene.h : 0.0f
-            };
-            if (navigated) {
-                mouse.origin = dest_pixels;
-                CL_GamepadDispatchPointer(SDL_MOUSEMOTION, 0,
-                                          (int)dest_pixels.x, (int)dest_pixels.y);
+            if (CL_PadMenuMove(d, false)) {
+                gamepad.menu_dpad = d + 1;
+                gamepad.card_repeat_ms = time + CL_PAD_CARD_DELAY_MS;
             } else if (CL_MenuActive() && cls.key_dest == key_menu) {
                 /* Native menus expose keyboard focus but not server-authored
                  * layout frames; forward their ordinary arrow navigation. */
@@ -1055,7 +1076,7 @@ static SDL_GameControllerButton CL_GamepadFace(SDL_GameControllerButton button) 
 
 /* Built-in controller roles. Nothing reaches them by button identity: config.cfg
  * binds each physical button to a verb with `bind`. */
-/* + opens the game menu; tapped twice, the controller's options (cl_gamepad_start_double_action), where there are any. */
+/* + opens the game menu; tapped twice, the cheats (cl_gamepad_start_double_action), where a game has any. */
 static void CL_PadStartTap(uint32_t ts) {
     bool const twice = gamepad.start_tapped && ts - gamepad.start_tapped < CL_PAD_DOUBLE_TAP_MS &&
                        *Cvar_String("cl_gamepad_start_double_action", "");
@@ -1561,6 +1582,7 @@ static void CL_GamepadFrame(float dt) {
         return;
     }
 #endif
+    if (input.focus) CL_PadHeldDpad(); /* a press may come from the console or a rebound key, with no controller */
     if (!CL_GamepadConnected() || !input.focus) return;
 #ifndef __EMSCRIPTEN__
     FOR_LOOP(l, 4) {
@@ -1578,13 +1600,6 @@ static void CL_GamepadFrame(float dt) {
 #endif
     CL_ScriptPadStick((vec2_t){ gamepad.lx, gamepad.ly });
     CL_PadLayersFrame();
-    if (CL_PadCardReady() && SCR_PadCardActive() && (int32_t)(SDL_GetTicks() - gamepad.card_repeat_ms) >= 0) {
-        FOR_LOOP(d, 4) if (gamepad.down_dpad[d]) {
-            SCR_PadCardMove(d);
-            gamepad.card_repeat_ms = SDL_GetTicks() + CL_PAD_CARD_REPEAT_MS;
-            break;
-        }
-    }
     if (gamepad.rt && !gamepad.start && CL_GameplayInputReady() && !CL_GamepadModal()) {
         uint32_t const now = SDL_GetTicks();
         uint32_t const hold_ms = (uint32_t)MAX(0, Cvar_Integer("cl_gamepad_group_hold_ms", 550));

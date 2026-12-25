@@ -168,18 +168,18 @@ static void pad_layers_feel(void) {
 }
 TEST(client_input, gamepad_pointer_and_camera_feel) { pad_layers_run(NULL, 0, pad_layers_feel); }
 
-/* + opens the menu, a second tap at once the controller's options, and a later one the menu again. */
+/* + opens the menu, a second tap at once the cheats, and a later one the menu again. */
 static void pad_layers_plus(void) {
     UINAME tap, twice;
     strlcpy(tap, Cvar_String("cl_gamepad_start_tap_action", ""), sizeof(tap));
     strlcpy(twice, Cvar_String("cl_gamepad_start_double_action", ""), sizeof(twice));
     Cvar_Set("cl_gamepad_start_tap_action", "set pad_layer_test menu");
-    Cvar_Set("cl_gamepad_start_double_action", "set pad_layer_test options");
+    Cvar_Set("cl_gamepad_start_double_action", "set pad_layer_test cheats");
     gamepad.start_tapped = 0;
     CL_PadStartTap(1000);
     T_STREQ(Cvar_String("pad_layer_test", ""), "menu");
     CL_PadStartTap(1300);
-    T_STREQ(Cvar_String("pad_layer_test", ""), "options");
+    T_STREQ(Cvar_String("pad_layer_test", ""), "cheats");
     CL_PadStartTap(1500);
     T_STREQ(Cvar_String("pad_layer_test", ""), "menu");
     CL_PadStartTap(2500);

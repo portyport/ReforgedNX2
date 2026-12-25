@@ -355,6 +355,7 @@ typedef enum {
     MENU_OPTIONS_QUALITY,
     MENU_OPTIONS_SOUND,
     MENU_OPTIONS_HDR,
+    MENU_OPTIONS_CHEATS,
 } menuOptionsPanel_t;
 void UI_SetGameMenuOptionsPage(EscMenuOptionsPanel_t *options, menuOptionsPanel_t page);
 void UI_SetGameMenuOptionsSheet(EscMenuOptionsPanel_t *options, menuOptionsPanel_t page, uint32_t sheet);

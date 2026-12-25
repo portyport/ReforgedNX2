@@ -10,10 +10,14 @@
 #define MENU_OPTIONS_PAGE_COMMAND UI_WINDOW_CVAR_TX_BEGIN_COMMAND_PREFIX MENU_OPTIONS_COMMAND "_"
 #define MENU_OPTIONS_STEP_COMMAND UI_WINDOW_CVAR_TX_STEP_COMMAND_PREFIX MENU_OPTIONS_COMMAND "_"
 
+#define MENU_CHEATS_COMMAND "wc3_menu_cheats" // [sheet, from 1 [code [number]]]: runs a cheat code, then shows the sheet; 0 shows none
+
+void UI_ShowCheatStates(EscMenuOptionsPanel_t const *options, gameClient_t const *client);
 void UI_ConfigureGameMenuOptions(EscMenuOptionsPanel_t *options);
 void UI_WireGameMenuOptions(EscMenuOptionsPanel_t *options);
 frameDef_t *UI_GameMenuOptionsPanel(EscMenuOptionsPanel_t const *options, menuOptionsPanel_t page, uint32_t sheet);
 /* hud_menu.c: "wc3_menu_options" shows the list, "wc3_menu_options_<page>" a page (common/options_pages.h). */
 void UI_GameMenuOptionsCommand(edict_t *ent, uint32_t argc, cstring_t argv[]);
+void UI_GameMenuCheatsCommand(edict_t *ent, uint32_t argc, cstring_t argv[]);
 
 #endif

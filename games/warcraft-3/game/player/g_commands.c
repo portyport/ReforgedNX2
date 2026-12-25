@@ -3793,6 +3793,7 @@ clientCommand_t clientCommands[] = {
     { "wc3_menu_options_video", UI_GameMenuOptionsCommand },
     { "wc3_menu_options_quality", UI_GameMenuOptionsCommand },
     { "wc3_menu_options_sound", UI_GameMenuOptionsCommand },
+    { MENU_CHEATS_COMMAND, UI_GameMenuCheatsCommand },
     { "wc3_game_speed", CMD_GameSpeed },
     { "menu_endgame", CMD_MenuEndGame },
     { "menu_restart", CMD_MenuRestart },

@@ -668,25 +668,10 @@ void SCR_GamepadSelectionCircle(vec2_t center, float radius, bool visible) {
 
 bool SCR_GamepadNavigate(int direction, vec2_t from, vec2_t *to) {
     bool found = false;
-    bool wrapped = false;
     float best = 1e30f;
     float wrap_best = 1e30f;
     uint32_t wrap_index = 0;
     bool modal = CL_WindowModalActive() || SCR_LayoutModalActive();
-    if (layout_current_window) {
-        gamepad_nav_count = 0;
-        for (uint32_t i = 0; i < SCR_NumFrames(); ++i) {
-            uiFrame_t const *frame = SCR_Frame(i);
-            if (!frame || !SCR_LayoutFrameHasClickCommand(frame)) continue;
-            rect_t const *rect = SCR_LayoutRect(frame);
-            /* A frame of no size is there for its hotkey alone (a window's own key): the stick stopped on it. */
-            if (!rect || rect->w <= 0.001f || rect->h <= 0.001f) continue;
-            if (gamepad_nav_count < GAMEPAD_NAV_MAX) {
-                gamepad_nav[gamepad_nav_count++] = (typeof(*gamepad_nav)) {
-                    { rect->x + rect->w * 0.5f, rect->y + rect->h * 0.5f }, true };
-            }
-        }
-    }
     FOR_LOOP(i, gamepad_nav_count) {
         float dx = gamepad_nav[i].center.x - from.x;
         float dy = gamepad_nav[i].center.y - from.y;
@@ -707,7 +692,7 @@ bool SCR_GamepadNavigate(int direction, vec2_t from, vec2_t *to) {
     }
     if (!found && wrap_best < 1e30f) {
         *to = gamepad_nav[wrap_index].center;
-        found = wrapped = true;
+        found = true;
     }
     return found;
 }

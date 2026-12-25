@@ -14,10 +14,11 @@
 /* A code's effect, given the number typed after it and whether one was. Returns whether its message is "enabled". */
 typedef bool (*chatCheatRun_t)(edict_t *ent, uint32_t number, bool typed);
 
-/* One code: the word typed and its effect. */
+/* One code: the word typed, its effect and, for one that stays on, its bit. */
 typedef struct {
     cstring_t word;
     chatCheatRun_t run;
+    uint32_t flag; /* chatCheatFlag_t */
 } chatCheat_t;
 
 /* Turns a code that stays on until typed again on or off; returns whether it is on now. */
@@ -177,23 +178,23 @@ static chatCheat_t const chat_cheats[] = {
     { "allyourbasearebelongtous", cheat_victory },
     { "daylightsavings", cheat_daylight },
     { "greedisgood", cheat_greed },
-    { "iocainepowder", cheat_decay },
-    { "iseedeadpeople", cheat_seeall },
-    { "itvexesme", cheat_no_victory },
+    { "iocainepowder", cheat_decay, CHAT_CHEAT_DECAY },
+    { "iseedeadpeople", cheat_seeall, CHAT_CHEAT_SEE_ALL },
+    { "itvexesme", cheat_no_victory, CHAT_CHEAT_NO_VICTORY },
     { "keysersoze", cheat_gold },
     { "leafittome", cheat_lumber },
     { "lightsout", cheat_dusk },
-    { "pointbreak", cheat_food },
+    { "pointbreak", cheat_food, CHAT_CHEAT_FOOD },
     { "riseandshine", cheat_dawn },
     { "sharpandshiny", cheat_upgrades },
     { "somebodysetupusthebomb", cheat_defeat },
-    { "strengthandhonor", cheat_no_defeat },
-    { "synergy", cheat_tech },
-    { "thedudeabides", cheat_cooldowns },
-    { "thereisnospoon", cheat_mana },
-    { "warpten", cheat_fast },
-    { "whoisjohngalt", cheat_galt },
-    { "whosyourdaddy", cheat_god },
+    { "strengthandhonor", cheat_no_defeat, CHAT_CHEAT_NO_DEFEAT },
+    { "synergy", cheat_tech, CHAT_CHEAT_TECH },
+    { "thedudeabides", cheat_cooldowns, CHAT_CHEAT_COOLDOWNS },
+    { "thereisnospoon", cheat_mana, CHAT_CHEAT_NO_MANA },
+    { "warpten", cheat_fast, CHAT_CHEAT_FAST },
+    { "whoisjohngalt", cheat_galt, CHAT_CHEAT_JOHN_GALT },
+    { "whosyourdaddy", cheat_god, CHAT_CHEAT_GOD },
 };
 
 /* The number after a code as 1.29.2 read it: the second word's digits, a minus sign and letters dropped ("-100" gave
@@ -209,7 +210,7 @@ static uint32_t cheat_number(cstring_t args, bool *typed) {
     return number;
 }
 
-bool G_ChatCheat(edict_t *ent, cstring_t text) {
+static bool cheat_run(edict_t *ent, cstring_t text, bool silent_toggles) {
     char code[32];
     int skip = 0;
     if (!G_IsSinglePlayer() || sscanf(text, " %31s%n", code, &skip) != 1) return false;
@@ -229,6 +230,7 @@ bool G_ChatCheat(edict_t *ent, cstring_t text) {
         number = cheat_number(text + skip, &typed);
         UI_EnsureFDF("UI\\FrameDef\\GlobalStrings.fdf");
         cstring_t const key = chat_cheats[i].run(ent, number, typed) ? "CHEATENABLED" : "CHEATDISABLED";
+        if (silent_toggles && (chat_cheats[i].flag || chat_cheats[i].run == cheat_daylight)) return true;
         /* 1.29.2's "name: Cheat enabled!" to the player alone and with no [All] tag, which its chat lines have. */
         char name[G_COLOR_NAME_LEN], line[160];
         G_PlayerColorName(ent->client, ent->client, name);
@@ -236,6 +238,23 @@ bool G_ChatCheat(edict_t *ent, cstring_t text) {
         UI_ShowTransientText(ent, &MAKE(vec2_t, 0, 0), line, UI_MessageDuration(line));
         return true;
     }
+    return false;
+}
+
+bool G_ChatCheat(edict_t *ent, cstring_t text) { return cheat_run(ent, text, false); }
+
+/* The menu has thedudeabides as a button: it ends the cooldowns at every press, not at every other one. */
+void G_MenuCheat(edict_t *ent, cstring_t code, cstring_t number) {
+    char text[64];
+    if (!strcasecmp(code, "thedudeabides")) ent->client->chat_cheats &= ~CHAT_CHEAT_COOLDOWNS;
+    snprintf(text, sizeof(text), "%s %s", code, number);
+    cheat_run(ent, text, true);
+}
+
+bool G_CheatIsOn(gameClient_t const *client, cstring_t code) {
+    FOR_LOOP(i, sizeof(chat_cheats) / sizeof(*chat_cheats))
+        if (!strcasecmp(code, chat_cheats[i].word))
+            return chat_cheats[i].run == cheat_daylight ? level.timeofday.suspended : (client->chat_cheats & chat_cheats[i].flag) != 0;
     return false;
 }
 

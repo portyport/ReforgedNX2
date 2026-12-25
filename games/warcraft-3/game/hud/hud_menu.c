@@ -455,6 +455,8 @@ static void MenuSelectSavePanel(menuSavePanel_t panel) {
 
     UI_SetHidden(root, false);
     UI_SetHidden(hud.menu.MainPanel, true);
+    /* the cheats close straight to the game, and a defeat's Load comes with no page between */
+    if (hud.options.EscMenuOptionsPanel) UI_SetHidden(hud.options.EscMenuOptionsPanel, true);
     UI_SetHidden(hud.menu.EndGamePanel, true);
     UI_SetHidden(hud.menu.ConfirmQuitPanel, true);
     UI_SetHidden(hud.menu.HelpPanel, true);
@@ -552,7 +554,9 @@ static void MenuWriteOptions(edict_t *ent, menuOptionsPanel_t panel, uint32_t sh
     MenuSelectOptionsPanel(panel, sheet);
     /* A page runs its Cancel, the list Previous Menu: 1.29.2 went from each page to the list and from there to the main
      * panel (probe ht4 and input-menu-options.txt). */
-    MenuSetBack(ent, panel == MENU_OPTIONS_CATEGORIES ? hud.options.OptionsPreviousButton : hud.options.OptionsCancelButton);
+    MenuSetBack(ent, panel == MENU_OPTIONS_CHEATS ? NULL /* back to the game, which it was opened from */
+        : panel == MENU_OPTIONS_CATEGORIES ? hud.options.OptionsPreviousButton : hud.options.OptionsCancelButton);
+    if (panel == MENU_OPTIONS_CHEATS) UI_ShowCheatStates(&hud.options, ent->client);
     UI_ShowGameMenuCustomKeys(&hud.options, ent->client);
     UI_ShowGameMenuDifficulty(&hud.options);
     UI_ShowGameMenuGameSpeed(&hud.options);
@@ -668,6 +672,15 @@ void UI_GameMenuOptionsCommand(edict_t *ent, uint32_t argc, cstring_t argv[]) {
     FOR_LOOP(i, OPTP_COUNT) if (!strcmp(page, options_pages[i].command)) panel = MENU_OPTIONS_GAMEPLAY + i;
     if (panel == MENU_OPTIONS_VIDEO && argc == 2 && !strcmp(argv[1], "hdr")) panel = MENU_OPTIONS_HDR;
     MenuWriteOptions(ent, panel, argc == 3 && !strcmp(argv[1], "sheet") ? (uint32_t)MAX(atoi(argv[2]) - 1, 0) : 0);
+}
+
+/* MENU_CHEATS_COMMAND. A multiplayer game has no cheats, and a mission that is over nothing to use them on: whatever menu
+ * was open stays there. */
+void UI_GameMenuCheatsCommand(edict_t *ent, uint32_t argc, cstring_t argv[]) {
+    uint32_t const sheet = argc > 1 ? (uint32_t)MAX(atoi(argv[1]), 0) : 1;
+    if (!ent || !ent->client || !G_IsSinglePlayer() || MenuReturnLocked(ent)) return;
+    if (argc > 2) G_MenuCheat(ent, argv[2], argc > 3 ? argv[3] : "");
+    if (sheet) MenuWriteOptions(ent, MENU_OPTIONS_CHEATS, sheet - 1);
 }
 
 #ifdef BZ_TESTS

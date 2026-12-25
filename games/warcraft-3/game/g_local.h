@@ -4965,6 +4965,8 @@ void G_CameraKeyCommand(edict_t *ent, uint32_t argc, cstring_t argv[]); /* `came
 void G_ChatDeliver(edict_t *ent, cstring_t text, bool all);
 void G_ChatShow(gameClient_t const *sender, gameClient_t const *viewer, int recipient, cstring_t text); /* a script's line */
 bool G_ChatCheat(edict_t *ent, cstring_t text); /* g_chat_cheats.c: a single-player game's cheat code */
+void G_MenuCheat(edict_t *ent, cstring_t code, cstring_t number); /* the same from the cheat menu, whose ticks say what is on */
+bool G_CheatIsOn(gameClient_t const *client, cstring_t code); /* a code that stays on */
 void G_SeeAll(gameClient_t *client, bool on); /* g_chat_cheats.c: iseedeadpeople's effect, on or off */
 /* g_test_map.c: the editor's Test Map switches (w3_testmap.h). Players: each slot's control and race, false when the
  * switch is not given or refused; Start: after main(), the user's cheats; TextLine: a DisplayText line for stderr

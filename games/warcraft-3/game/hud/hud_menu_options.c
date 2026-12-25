@@ -127,10 +127,12 @@ static bool EscSheet(optionsArt_t const *art, optionsBuild_t const *build) {
 }
 
 #include "hud_menu_hdr.inc"
+#include "hud_menu_cheats.inc"
 
 /* A sheet of a menuOptionsPanel_t; the list for MENU_OPTIONS_CATEGORIES. NULL when this load of the FDF has none. */
 frameDef_t *UI_GameMenuOptionsPanel(EscMenuOptionsPanel_t const *o, menuOptionsPanel_t page, uint32_t sheet) {
-    optionsPage_t const *p = page == MENU_OPTIONS_HDR || page == MENU_OPTIONS_CATEGORIES ? NULL : &options_pages[page - MENU_OPTIONS_GAMEPLAY];
+    optionsPage_t const *p = page == MENU_OPTIONS_CHEATS ? &esc_cheat_page
+        : page == MENU_OPTIONS_HDR || page == MENU_OPTIONS_CATEGORIES ? NULL : &options_pages[page - MENU_OPTIONS_GAMEPLAY];
     char name[sizeof(UINAME)];
     if (sheet) return p && sheet < OptionsPage_Sheets(p)
         ? OptionsPage_Find(o->EscMenuOptionsPanel, OptionsPage_SheetName(name, sizeof(name), p, sheet), "Panel") : NULL;
@@ -152,13 +154,13 @@ void UI_SetGameMenuOptionsSheet(EscMenuOptionsPanel_t *o, menuOptionsPanel_t pag
     if (!o) return;
     shown = UI_GameMenuOptionsPanel(o, page, sheet);
     if (!shown) shown = UI_GameMenuOptionsPanel(o, page, 0);
-    for (menuOptionsPanel_t i = MENU_OPTIONS_CATEGORIES; i <= MENU_OPTIONS_HDR; i++) {
+    for (menuOptionsPanel_t i = MENU_OPTIONS_CATEGORIES; i <= MENU_OPTIONS_CHEATS; i++) {
         FOR_LOOP(s, OPTIONS_SHEETS) {
             frameDef_t *const panel = UI_GameMenuOptionsPanel(o, i, s);
             if (panel) UI_SetHidden(panel, panel != shown);
         }
     }
-    UI_SetHidden(o->BottomButtonPanel, page == MENU_OPTIONS_CATEGORIES);
+    UI_SetHidden(o->BottomButtonPanel, page == MENU_OPTIONS_CATEGORIES || page == MENU_OPTIONS_CHEATS);
     UI_SetHidden(o->NetworkPanel, true);
     UI_SetOnClick(o->OptionsOKButton, page == MENU_OPTIONS_HDR
         ? UI_WINDOW_CVAR_TX_STEP_ACCEPT_COMMAND_PREFIX MENU_OPTIONS_COMMAND "_video"
@@ -242,5 +244,6 @@ void UI_ConfigureGameMenuOptions(EscMenuOptionsPanel_t *o) {
     }
     UI_SetGameMenuOptionsControl(o->GammaSlider, &options_controls[OPTC_GAMMA]);
     EscHDRButton(o, &art);
+    EscCheatPage(o, &art);
     EscList(o);
 }

@@ -83,7 +83,8 @@ These aren't planned:
 | Hold **ZR** | Bottom row, and items 1 to 4 on the D-pad |
 | Hold **R** + button | Control groups (hold the button to save one) |
 | **L** | Shift: queue orders, add to the selection |
-| **+** / **−** | Game menu / chat |
+| **+** / **−** | Game menu (press it twice for cheats) / chat |
+| D-pad in menus | Move between buttons, sliders and lists |
 
 While you hold ZL, ZR or R, the button for each command is shown on screen.
 

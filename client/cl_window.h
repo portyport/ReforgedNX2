@@ -6,4 +6,7 @@
 /* True once a modal presentation window finished fading to black and forwarded its continue command. */
 bool CL_WindowBlackoutSent(void);
 
+/* Once a popup the D-pad was in has closed: where the pointer at `from` goes back to. */
+bool CL_WindowPadPopupClosed(vec2_t from, vec2_t *to);
+
 #endif

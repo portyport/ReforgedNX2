@@ -1203,6 +1203,8 @@ static void CL_WindowEndSliderDrag(void) {
     cl_windows.slider_drag_frame = 0;
 }
 
+#include "cl_window_pad.inc"
+
 /* Duplicate score-window refreshes may already be in flight at Continue.
  * Preserve the blackout for the same presentation ID, never an unrelated
  * window reusing the unique class or a normal gameplay popup. */
@@ -1255,6 +1257,7 @@ void CL_WindowOpen(uiWindowDef_t const *def, handle_t layout) {
     window->camera_namespace = CL_WindowNewCameraNamespace();
     window->id = def->id; window->class_id = def->class_id; window->flags = def->flags; window->layout = layout;
     window->debug_draw_logged = false;
+    CL_WindowPadOpened(def);
     window->blackout = retain_blackout;
     window->blackout_start_ms = old_blackout_start_ms;
     window->blackout_command_sent = old_blackout_command_sent;
@@ -1319,17 +1322,6 @@ void CL_WindowClear(void) {
 }
 
 bool CL_WindowModalActive(void) { return CL_WindowModal() != NULL; }
-
-/* Rebuild gamepad navigation from the currently active modal window on demand.
- * Input events run before the draw pass, so the renderer's previous-frame
- * capture list can be empty or stale when the first D-pad press arrives. */
-bool CL_WindowGamepadNavigate(int direction, vec2_t from, vec2_t *to) {
-    clientWindow_t *window = CL_WindowModal();
-    if (!window || !to || window->blackout) return false;
-    rect_t const root = CL_WindowRoot(window);
-    CL_WindowPrepareState(window, &root);
-    return SCR_GamepadNavigate(direction, from, to);
-}
 
 /* Whether any open window carries one of the server-authored UI_WINDOW_* flags. */
 static bool CL_WindowWithFlag(uint32_t flag) {
@@ -1605,6 +1597,7 @@ bool CL_WindowMouseEventWithMods(menuMouseEvent_t event, int x, int y, int32_t p
         }
 
         frame = CL_WindowClickableAt(window, &point);
+        CL_WindowPadPointer(event, point, event == MENU_MOUSE_DOWN ? frame : NULL);
         if (event == MENU_MOUSE_DOWN && param == 1) {
             cl_windows.pressed_window = frame ? window : NULL;
             cl_windows.pressed_frame = frame ? frame->number : 0;

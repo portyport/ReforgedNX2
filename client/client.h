@@ -239,7 +239,7 @@ void CL_SetTransientTextInput(bool enabled);
 void CL_SetMenuTextInput(bool enabled, rect_t const *rect);
 bool CL_MenuTextInputActive(void);
 bool CL_WindowModalActive(void);
-bool CL_WindowGamepadNavigate(int direction, vec2_t from, vec2_t *to);
+bool CL_WindowGamepadNavigate(int direction, vec2_t from, vec2_t *to, bool held);
 bool CL_WindowPresentationActive(void);
 bool CL_WindowFreesCursor(void);
 
