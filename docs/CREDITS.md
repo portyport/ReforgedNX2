@@ -38,7 +38,7 @@
 | [zlib](https://zlib.net/) and [bzip2](https://sourceware.org/bzip2/) | Their own permissive licences |
 | [SDL 2](https://www.libsdl.org/) (PC build only) | zlib |
 
-The source in this repository is MIT. An NRO built with devkitPro's FFmpeg falls under the GPL as a whole, so if you pass one on, you have to offer the complete source with it.
+The source in this repository is MIT. An NRO built with devkitPro's FFmpeg falls under the GPL as a whole, so if you pass one on, you have to offer the complete source with it. For our own download, `licences.txt` on the [release page](https://github.com/portyport/ReforgedNX2/releases/latest) has all the licences and says where the source is.
 
 ## Other
 

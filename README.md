@@ -55,12 +55,12 @@ It is currently built for version **3.0.1.24371** of the game.
 | Console | A Nintendo Switch 2 that runs homebrew through [kaiHEN](https://github.com/ouncebrew/kaihen) |
 | Game | Your own copy of Warcraft III: Reforged, installed on a PC. Currently built for version `3.0.1.24371` |
 | SD card | About 35 GB free |
-| `reforged.nro` | There is no download yet, so you [build it yourself](docs/BUILDING.md) |
+| `reforged.nro` | [Download it](https://github.com/portyport/ReforgedNX2/releases/latest), or [build it yourself](docs/BUILDING.md) |
 
 ## Quick start
 
 1. **Buy and install** Warcraft III: Reforged on your PC through Battle.net, and let it finish downloading.
-2. **Build** `reforged.nro` ([docs/BUILDING.md](docs/BUILDING.md)).
+2. **Download** `reforged.nro` from the [latest release](https://github.com/portyport/ReforgedNX2/releases/latest).
 3. **Copy** the NRO, plus `Data` and `.build.info` from your Warcraft III folder, to the SD card:
 
    ```
@@ -168,5 +168,5 @@ The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 * *Warcraft*, *Reign of Chaos*, *The Frozen Throne* and *Reforged* are trademarks of Blizzard Entertainment, Inc. The names are used only to say what this works with.
 * The art in the screenshots belongs to Blizzard Entertainment.
 * No game files, keys, cracks or DRM bypasses are included. Blizzard's program is neither needed nor changed. You supply your own legally bought copy.
-* The source is under the **MIT licence** (see [LICENSE](https://github.com/portyport/ReforgedNX2/blob/main/LICENSE)). Bundled and linked libraries keep their own licences.
+* The source is under the **MIT licence** (see [LICENSE](https://github.com/portyport/ReforgedNX2/blob/main/LICENSE)). The `reforged.nro` download includes FFmpeg, so that file is under the GPL. Bundled and linked libraries keep their own licences.
 * Homebrew is at your own risk. It can get a console banned from Nintendo's online services.

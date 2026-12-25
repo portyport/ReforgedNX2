@@ -20,7 +20,9 @@ You need about 35 GB free on the SD card.
 
 ## 3. Get `reforged.nro`
 
-There is no prebuilt download yet. Build it with [BUILDING.md](BUILDING.md); it ends up in `build/switch2/reforged.nro`.
+Download it from the [latest release](https://github.com/portyport/ReforgedNX2/releases/latest). You don't need the other files there.
+
+You can also [build it yourself](BUILDING.md). It ends up in `build/switch2/reforged.nro`.
 
 ## 4. Copy the files
 
@@ -54,7 +56,7 @@ Keep the app open and the cable in until the copy is done. It doesn't replace fi
 If a long copy breaks off, this script carries on where it stopped. Run it from the folder of this repository while the SD card is visible in Explorer:
 
 ```powershell
-.\port\switch2\tools\deploy-switch2.ps1 -Path build\switch2\reforged.nro
+.\port\switch2\tools\deploy-switch2.ps1 -Path C:\path\to\reforged.nro
 .\port\switch2\tools\deploy-switch2.ps1 -Folder reforged-nx/game -Path "C:\Program Files (x86)\Warcraft III\Data", "C:\Program Files (x86)\Warcraft III\.build.info"
 ```
 
