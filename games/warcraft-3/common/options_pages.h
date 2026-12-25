@@ -128,7 +128,7 @@ static optionsLine_t const video_lines[] = {
     OPT_LINE(OPTC_REDUCED_VIOLENCE, 0),
 };
 /* Image Quality: what the picture costs. The world's detail first, then the finished picture; FSR stands below the
- * render scale it needs. */
+ * render scale it needs. No heading over the second sheet: a console has a row more there, and the last ran into "Next page". */
 static optionsLine_t const quality_lines[] = {
     { OPTL_NOTE, "Lower these if the game runs slowly." },
     OPT_LINE(OPTC_PARTICLES, 0),
@@ -140,7 +140,6 @@ static optionsLine_t const quality_lines[] = {
     OPT_LINE(OPTC_WATER, OPTF_CLASSIC),
     OPT_LINE(OPTC_WATER_QUALITY, OPTF_REFORGED),
     { OPTL_SHEET },
-    { OPTL_HEADING, "The finished picture:" },
     OPT_LINE(OPTC_TEXTURE_FILTER, 0),
     OPT_LINE(OPTC_SHARPENING, 0),
     OPT_LINE(OPTC_RENDER_SCALE, 0),

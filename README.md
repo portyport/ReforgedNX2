@@ -6,6 +6,31 @@
 
 </div>
 
+<table>
+<tr>
+<td align="center" width="50%"><a href="docs/images/home.jpg"><img src="docs/images/home.jpg" alt="Home screen"></a><br>Home screen</td>
+<td align="center" width="50%"><a href="docs/images/campaigns.jpg"><img src="docs/images/campaigns.jpg" alt="Campaign list"></a><br>Campaign list</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/orc.jpg"><img src="docs/images/orc.jpg" alt="Orc campaign"></a><br>Orc campaign</td>
+<td align="center" width="50%"><a href="docs/images/night-elf.jpg"><img src="docs/images/night-elf.jpg" alt="Night Elf campaign"></a><br>Night Elf campaign</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/human.jpg"><img src="docs/images/human.jpg" alt="Human campaign"></a><br>Human campaign</td>
+<td align="center" width="50%"><a href="docs/images/prologue.jpg"><img src="docs/images/prologue.jpg" alt="Prologue campaign"></a><br>Prologue campaign</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td align="center" width="33%"><a href="docs/images/settings-video.jpg"><img src="docs/images/settings-video.jpg" alt="Video settings"></a><br>Video settings</td>
+<td align="center" width="33%"><a href="docs/images/settings-quality-1.jpg"><img src="docs/images/settings-quality-1.jpg" alt="Image quality, page 1"></a><br>Image quality, page 1</td>
+<td align="center" width="33%"><a href="docs/images/settings-quality-2.jpg"><img src="docs/images/settings-quality-2.jpg" alt="Image quality, page 2"></a><br>Image quality, page 2</td>
+</tr>
+</table>
+
+Screenshots are from the PC version of the engine in Reforged graphics. The Switch 2 runs the same engine, but lowers the 3D resolution when it needs to.
+
 This is a homebrew engine that plays Warcraft III on the Switch 2. It runs natively, not through an emulator, and loads the game files you copy over from your PC install.
 
 It is currently built for version **3.0.1.24371** of the game.
@@ -122,6 +147,7 @@ The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 
 * This is an unofficial fan project. **It is not affiliated with, endorsed by, or sponsored by Blizzard Entertainment, Microsoft or Nintendo.**
 * *Warcraft*, *Reign of Chaos*, *The Frozen Throne* and *Reforged* are trademarks of Blizzard Entertainment, Inc. The names are used only to say what this works with.
+* The art in the screenshots belongs to Blizzard Entertainment.
 * No game files, keys, cracks or DRM bypasses are included. Blizzard's program is neither needed nor changed. You supply your own legally bought copy.
 * The source is under the **MIT licence** (see [LICENSE](https://github.com/portyport/ReforgedNX2/blob/main/LICENSE)). Bundled and linked libraries keep their own licences.
 * Homebrew is at your own risk. It can get a console banned from Nintendo's online services.
