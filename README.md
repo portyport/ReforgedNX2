@@ -15,7 +15,7 @@ It is currently built for version **3.0.1.24371** of the game.
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
-> **Status: alpha.** On the console, the first Prologue mission plays in Reforged graphics at about 40 to 68 FPS, with the 3D picture drawn at 60% resolution. Heavier maps, such as one of the large Night Elf missions, load and play but still drop frames and stutter. Expect bugs.
+> **Status: alpha.** It plays, but bigger maps can still drop frames and there will be bugs.
 
 ## You need to own the game
 
@@ -51,22 +51,16 @@ The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs
 
 ## Where it's at
 
-| Working (on PC unless noted) | |
-|---|---|
-| Runs on a real Switch 2 | First Prologue mission played, 1080p output, Vulkan |
-| Graphics | All three modes, with lighting, shadows, water, foliage, weather, effects and team colours |
-| Campaigns | All nine show up, and each one leads from mission to mission to the end. A test script got through every mission, but about 4 in 10 needed their victory triggered for them, so they still need real players |
-| Skirmish | Melee maps against the computer |
-| Custom maps | JASS and Lua maps, including ones that build their own interface |
-| Cinematics | Movies, letterboxed scenes and faces that move with the speech |
-| Saves, options menu, sound | Working |
+It's playable. All three graphics modes work, all nine campaigns are in, and so are skirmish, custom maps, cutscenes, saving and sound.
 
-| Still to do | |
-|---|---|
-| Performance | A steady 60 FPS in Reforged graphics on all maps, at a higher 3D resolution. Some maps already hold 60 |
-| Balance and AI | Still needs improvements in some parts of the game |
-| Options menu | A few rows don't do everything they do on PC |
-| Lua maps | One human player only for now |
+Most of the testing has been on PC. Only a few missions have been played on an actual Switch 2 so far. A script has run through every campaign mission, but it had to force the win on about 4 in 10 of them, so some could still be broken.
+
+Still to do:
+
+* Get it to a steady 60 FPS everywhere. Some maps hold it already, the bigger ones can still dip.
+* Fix up the computer players and some of the balance.
+* Finish a few settings in the options menu that don't fully work yet.
+* Lua maps only work with one human player for now.
 
 ## Out of scope
 
