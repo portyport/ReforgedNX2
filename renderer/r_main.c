@@ -568,8 +568,7 @@ void R_SetupGL(bool drawLight) {
     }
     /* Unit 1 is the receivers' shadow sampler. The depth pass must not have its own attachment bound there. */
     R_ActiveTexture(GL_TEXTURE1);
-    R_BindGLTexture(GL_TEXTURE_2D, !drawLight && tr.shadow_ready ? tr.rt[RT_DEPTHMAP]->texture
-                                                                 : tr.texture[TEX_WHITE]->texid);
+    R_BindGLTexture(GL_TEXTURE_2D, drawLight ? tr.texture[TEX_WHITE]->texid : R_ShadowTexture());
     R_ActiveTexture(GL_TEXTURE0);
 }
 
@@ -1117,6 +1116,7 @@ void R_ShutdownRenderer(void) {
     
     R_ShutdownFogOfWar();
     R_ShutdownShadows();
+    R_ShutdownPortraits();
     R_ShutdownParticles();
     R_ShutdownMarks();
     R_DrawCinematicFrame(NULL);

@@ -413,13 +413,33 @@ static rModelLight_t const portrait_light = {
     .type = R_MODEL_LIGHT_DIRECT,
 };
 
-/* The Reforged graphics' own: DNCLordaeronPortrait.mdx of _hd.w3mod. */
+/* The Reforged graphics' own: DNCLordaeronPortrait.mdx of _hd.w3mod and, half as strong, of _de.w3mod. */
+#define PORTRAIT_SUN_REFORGED 2.0f
+#define PORTRAIT_SUN_DEFINITIVE 1.0f
 static rModelLight_t const portrait_light_hd = {
     .dir = { 0.667f, 0.623f, 0.410f }, // unit vector toward the light
-    .color = { 1.0f, 1.0f, 1.0f }, .intensity = 2.0f,
+    .color = { 1.0f, 1.0f, 1.0f }, .intensity = PORTRAIT_SUN_REFORGED,
     .ambient = { 0.5f, 0.5f, 0.8f }, .ambient_intensity = 0.2f, .shade = 0.1f,
     .type = R_MODEL_LIGHT_DIRECT,
 };
+
+static rModelLight_t MDLX_PortraitLight(void) {
+    if (tr.scene.mode != LIGHTING_HD) return portrait_light;
+    rModelLight_t light = portrait_light_hd;
+    if (ri.CvarString && atoi(ri.CvarString("fs_graphics", "0")) == 2) light.intensity = PORTRAIT_SUN_DEFINITIVE;
+    return light;
+}
+
+#define PORTRAIT_SHADOW_DEPTH 4.0f // times what the camera shows, toward the light and away from it
+
+/* What the portrait's light sees of a place the camera shows `reach` around: a head's own shadow on its neck. */
+void MDLX_FitPortraitLight(vec3_t const *at, float reach, mat4_t *out) {
+    vec3_t const look = Vector3_unm(&portrait_light_hd.dir), up = { 0, 0, 1 };
+    mat4_t view, box;
+    Matrix4_lookAt(&view, at, &look, &up);
+    Matrix4_ortho(&box, -reach, reach, -reach, reach, -reach * PORTRAIT_SHADOW_DEPTH, reach * PORTRAIT_SHADOW_DEPTH);
+    Matrix4_multiply(&box, &view, out);
+}
 
 /* The fixed lighting of a world without a day/night model, or a model-only view without authored lights. */
 static void MDLX_DefaultSun(modelLighting_t *lighting, bool portrait) {
@@ -446,8 +466,9 @@ static void MDLX_Light(modelProg_t *shader, mdxEntityDraw_t const *draw, uint32_
     if (!R_LightingFromEnviron(portrait ? NULL : env, &lighting) && !portrait && !(tr.viewDef.rdflags & RDF_NOWORLDMODEL))
         MDLX_DefaultSun(&lighting, false);
     /* A portrait took its model's own lights instead of this one, so Lego Wars' Magic Tower drew black around its flame. */
-    if (hud) lighting.lights[lighting.count++] = tr.scene.mode == LIGHTING_HD ? portrait_light_hd : portrait_light;
-    if (draw) {
+    if (hud) lighting.lights[lighting.count++] = MDLX_PortraitLight();
+    /* The faces of the Reforged art carry up to five lights that 3.0.1 does not draw them with: they burnt out to white. */
+    if (draw && !(hud && tr.scene.mode == LIGHTING_HD)) {
         rModelLight_t *more = &lighting.lights[lighting.count];
         int const room = BZ_MODEL_LIGHT_MAX - (int)lighting.count;
         int const own = MDLX_CollectModelLights(draw->model, draw->transform, draw->entity->frame, more, room);

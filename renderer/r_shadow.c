@@ -155,13 +155,22 @@ static bool R_EnsureShadowTarget(void) {
     return tr.rt[RT_DEPTHMAP] != NULL;
 }
 
+#define PORTRAIT_SHADOW_SIDE 1024 // texels of the map of a face, which a console's picture shows some 170 pixels wide
+static rendertarget_t *portrait_map;
+static bool portrait_open; /* the map in use is a portrait's, not the world's */
+
+GLuint R_ShadowTexture(void) {
+    return !tr.shadow_ready ? tr.texture[TEX_WHITE]->texid : portrait_open ? portrait_map->texture : tr.rt[RT_DEPTHMAP]->texture;
+}
+
 static rendertarget_t *point_map;
 static uint32_t point_tile; /* the light being drawn, from 1; 0: the sun */
 
 void R_BeginShadowTarget(void) {
-    GLsizei const side = point_tile ? POINT_SHADOW_SIDE / 2 : (GLsizei)R_ShadowSize();
+    GLsizei const side = point_tile ? POINT_SHADOW_SIDE / 2 : portrait_open ? PORTRAIT_SHADOW_SIDE : (GLsizei)R_ShadowSize();
     GLint const x = point_tile ? (GLint)((point_tile - 1) % 2) * side : 0, y = point_tile ? (GLint)((point_tile - 1) / 2) * side : 0;
-    R_Call(glBindFramebuffer, GL_FRAMEBUFFER, point_tile ? point_map->buffer : tr.rt[RT_DEPTHMAP]->buffer);
+    R_Call(glBindFramebuffer, GL_FRAMEBUFFER,
+           (point_tile ? point_map : portrait_open ? portrait_map : tr.rt[RT_DEPTHMAP])->buffer);
     R_Call(glViewport, x, y, side, side);
     R_Call(glEnable, GL_SCISSOR_TEST);
     R_Call(glScissor, x, y, side, side);
@@ -171,7 +180,8 @@ void R_BeginShadowTarget(void) {
 void R_ShutdownShadows(void) {
     R_ShutdownLowestGround();
     R_ReleaseRenderTexture(point_map);
-    point_map = NULL;
+    R_ReleaseRenderTexture(portrait_map);
+    point_map = portrait_map = NULL;
     R_ReleaseRenderTexture(tr.rt[RT_DEPTHMAP]);
     tr.rt[RT_DEPTHMAP] = NULL;
     tr.shadow_ready = false;
@@ -252,7 +262,7 @@ static void R_DrawCasters(void) {
     /* Bias depth writes away from receivers; unbiased, every model shadowed itself in stripes. */
     R_Call(glEnable, GL_POLYGON_OFFSET_FILL);
     R_Call(glPolygonOffset, 2.0f, 4.0f);
-    R_DrawWorld();
+    if (!portrait_open) R_DrawWorld();
     R_DrawEntities();
     R_Call(glDisable, GL_POLYGON_OFFSET_FILL);
     R_Call(glPolygonOffset, 0.0f, 0.0f);
@@ -293,6 +303,23 @@ void R_RenderShadowMap(void) {
     R_DrawCasters();
     tr.shadow_ready = true;
 }
+
+/* The shadows of a face in the HUD on itself, in the Reforged graphics. Its camera came with the light's view. */
+void R_BeginPortraitShadow(void) {
+    if (!(tr.viewDef.rdflags & RDF_PORTRAIT) || tr.scene.mode != LIGHTING_HD || R_ShadowMode() != SHADOWS_REALTIME) return;
+    if (!portrait_map && !(portrait_map = R_MakeShadowTarget(PORTRAIT_SHADOW_SIDE))) return;
+    renderEntity_t face = tr.viewDef.entities[0]; /* the client says that it casts none: upon the ground, that is */
+    renderEntity_t *const shown_as = tr.viewDef.entities;
+    uint32_t const count = tr.viewDef.num_entities;
+    face.flags &= ~RF_NO_SHADOW;
+    tr.viewDef.entities = &face, tr.viewDef.num_entities = 1;
+    portrait_open = true;
+    R_DrawCasters();
+    tr.viewDef.entities = shown_as, tr.viewDef.num_entities = count;
+    tr.shadow_ready = true;
+}
+
+void R_EndPortraitShadow(void) { portrait_open = tr.shadow_ready = false; }
 
 /* Straight down from a light, with a wide angle: nearly all it lights in this game is the ground around its foot. */
 static mat4_t R_PointShadowMatrix(vec3_t const *at) {

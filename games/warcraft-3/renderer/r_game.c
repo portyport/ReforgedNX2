@@ -3214,6 +3214,7 @@ bool R_ExtractEntityCamera(renderEntity_t const *entity, float aspect, viewDef_t
         .aspect = aspect,
         .output = &viewdef->viewProjectionMatrix,
         .light = &viewdef->lightMatrix,
+        .portrait = (viewdef->rdflags & RDF_PORTRAIT) && ri.CvarString && atoi(ri.CvarString("fs_graphics", "0")),
     };
     bool ok = MDLX_ExtractCamera(&view);
     Matrix4_identity(&viewdef->textureMatrix);

@@ -584,6 +584,12 @@ void R_ShutdownRenderScale(void);
 shadowMode_t R_ShadowMode(void);
 uint32_t R_ShadowSize(void); /* texels per side of the depth map: SHADOW_TEXSIZE, half of it or twice */
 void R_RenderShadowMap(void);
+GLuint R_ShadowTexture(void); /* what receivers sample: this view's depth map, or white without one */
+void R_BeginPortraitShadow(void); /* a face's shadows on itself, once its camera is known; until R_EndPortraitShadow */
+void R_EndPortraitShadow(void);
+bool R_BeginPortrait(viewDef_t *view); /* r_portrait.c: draws a face of the HUD finer than the frame; else false */
+void R_EndPortrait(void);
+void R_ShutdownPortraits(void);
 void R_DrawEarlyDepth(void); /* a game renderer calls it when the caches of its solid pass are open */
 /* The matrix of the pass being drawn: the light's while a shadow map is, else the view's. */
 #define R_PassMatrix() (tr.render_phase == RENDER_PHASE_LIGHTS && !tr.early_depth ? &tr.viewDef.lightMatrix : &tr.viewDef.viewProjectionMatrix)

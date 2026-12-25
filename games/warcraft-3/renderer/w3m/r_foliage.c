@@ -25,21 +25,28 @@
 #define KIND_BLIGHT MAX_MAP_LAYERS // kinds[]: the map's grounds, then blight
 #define PLANT_SETS 24 // materials on one map
 #define PLANT_HEIGHT 24.0f // world units; from here up a plant takes all of the wind
-#define ROOT_LIGHT 0.35f // what is left of a display value at a plant's foot, where its blades shade each other
-#define ROOT_HEIGHT 14.0f // world units; from here up a plant is lit in full
+#define ROOT_LIGHT 0.3f // what is left of a display value at a plant's foot, where its blades shade each other
+#define ROOT_HEIGHT 16.0f // world units; from here up a plant is lit in full
 #define WIND_FULL 50.0f // WindStrength of the table's most moved plants
-#define WIND_REACH 4.0f // world units a plant's top moves at WIND_FULL
+#define WIND_REACH 1.5f // world units a plant's top moves to either side at WIND_FULL, as 3.0.1's program has it
 #define WIND_BONES 15 // steps of the wave of wind, beside the still bone
 #define WIND_WAVE 900.0f // world units from one crest to the next
 #define WIND_PERIOD 2600 // ms between crests
 #define PUSH_REACH 1.4f // of a unit's own radius; this far from its middle the plants give way
 #define PUSH_HEIGHT 20.0f // world units; what floats higher than this over the ground touches no plant
 #define SCALE_SPREAD 0.2f // plants are this much smaller or larger than their model
-#define PLANT_CUT 0.15f // alpha a blade shows from; a model's cut-out, 0.75, thins blades of a few pixels to specks
+#define PLANT_CUT 0.65f // alpha at a blade's edge; a model's cut-out, 0.75, thins blades of a few pixels to specks
+#define SHADE_SET PLANT_SETS // plantRun_t.set of the shade under a patch's plants
+#define SHADE_SIDES 8
+#define SHADE_VERTS (1 + 2 * SHADE_SIDES) // a middle and two rings
+#define SHADE_TRIANGLES (3 * SHADE_SIDES)
+#define SHADE_DARK 0.25f // of a display value, that a full-grown plant takes from the ground at its foot
+#define SHADE_REACH 36.0f // world units from there to where it takes none; about that of 3.0.1's own shading
+#define SHADE_LIFT 2.0f // world units over the ground, whose bends between corners the shade does not follow
 #define CLUMP_SIZE 110.0f // world units from a clump of plants to a thinner place
 #define FOUNDATION_SHARE 0.75f // of a foundation picture's half side; its rim is faded, and grass may stand there
 
-typedef struct { mdxGeoset_t const *mesh; uint32_t set; float density, slope, wind; } plant_t;
+typedef struct { mdxGeoset_t const *mesh; uint32_t set; float density, slope, wind, shade; } plant_t;
 typedef struct { plant_t plants[KIND_MODELS]; uint32_t count; } plantKind_t;
 typedef struct { mdxModel_t const *model; mdxMaterialLayer_t const *layer; uint32_t id; } plantSet_t; /* one material */
 typedef struct { plant_t const *plant; vec3_t at; float turn, scale, dx, dy; } placed_t;
@@ -50,12 +57,12 @@ typedef struct { /* a patch in the making: the worker's until its work is done *
     placed_t *placed;
     vertex_t *vertices;
     uint32_t *indices;
-    plantRun_t runs[PLANT_SETS];
+    plantRun_t runs[PLANT_SETS + 1];
 } growth_t;
 typedef struct {
     uint32_t x, y, signature, seen; /* seen: the pass it was last wanted in; 0, an empty slot */
     buffer_t *buffer;
-    plantRun_t runs[PLANT_SETS];
+    plantRun_t runs[PLANT_SETS + 1];
     uint32_t num_runs;
     growth_t *growth;
 } patch_t;
@@ -159,6 +166,9 @@ static void R_FoliageKind(char const *text, char const *name, plantKind_t *kind)
         if (model->modeltype != ID_MDLX || !model->mdx || !model->mdx->geosets) continue;
         plant.mesh = model->mdx->geosets;
         plant.set = R_FoliageSet(model->mdx, plant.mesh);
+        float tall = 0.0f;
+        FOR_LOOP(v, plant.mesh->num_vertices) tall = MAX(tall, plant.mesh->vertices[v].z);
+        plant.shade = SHADE_DARK * MIN(tall / PLANT_HEIGHT, 1.0f);
         plant.slope = tanf(MIN(R_FoliageNumber(section, "FoliageSnap", i), 80.0f) * (float)M_PI / 180.0f);
         if (plant.set < PLANT_SETS && plant.mesh->normals && plant.mesh->texcoord) kind->plants[kind->count++] = plant;
     }
@@ -286,6 +296,26 @@ static uint32_t R_WritePlant(placed_t const *placed, vertex_t *out) {
     return mesh->num_vertices;
 }
 
+/* The shade that a plant's blades cast on the ground between them. 3.0.1 has it from its ambient occlusion, for which
+ * its plants write their depth; ours is one soft dark round, which costs next to nothing and leaves the rings alone. */
+static void R_WriteShade(placed_t const *placed, vertex_t *out, uint32_t *index, uint32_t first) {
+    uint8_t const dark = (uint8_t)(255.0f * placed->plant->shade);
+    FOR_LOOP(i, SHADE_VERTS) {
+        uint32_t const ring = i ? 1 + (i - 1) / SHADE_SIDES : 0;
+        float const away = SHADE_REACH * placed->scale * 0.5f * ring, angle = (float)i * 2.0f * (float)M_PI / SHADE_SIDES;
+        float const x = away * cosf(angle), y = away * sinf(angle);
+        out[i] = (vertex_t){
+            .position = { placed->at.x + x, placed->at.y + y, placed->at.z + SHADE_LIFT + x * placed->dx + y * placed->dy },
+            .normal = { 0, 0, 1 }, .color = { 0, 0, 0, ring == 2 ? 0 : ring ? dark / 2 : dark }, .boneWeight = { 255 },
+        };
+    }
+    FOR_LOOP(i, SHADE_SIDES) {
+        uint32_t const a = first + 1 + i, b = first + 1 + (i + 1) % SHADE_SIDES;
+        uint32_t const corners[] = { first, a, b, a, a + SHADE_SIDES, b + SHADE_SIDES, a, b + SHADE_SIDES, b };
+        memcpy(index + i * 9, corners, sizeof(corners));
+    }
+}
+
 /* From the north to the south, the order in which the game's camera sees one before the other. */
 static int R_PlantOrder(void const *a, void const *b) {
     float const ya = ((placed_t const *)a)->at.y, yb = ((placed_t const *)b)->at.y;
@@ -299,6 +329,11 @@ static void R_WritePatch(void *ud) {
     qsort(growth->placed, growth->num_placed, sizeof(*growth->placed), R_PlantOrder);
     growth->vertices = ri.MemAlloc((long)(growth->verts * sizeof(*growth->vertices)));
     growth->indices = ri.MemAlloc((long)(growth->elems * sizeof(*growth->indices)));
+    FOR_LOOP(i, growth->num_placed) {
+        R_WriteShade(growth->placed + i, growth->vertices + v, growth->indices + e, v);
+        v += SHADE_VERTS, e += SHADE_TRIANGLES * 3;
+    }
+    if (e) growth->runs[growth->num_runs++] = (plantRun_t){ .set = SHADE_SET, .first = 0, .count = e };
     FOR_LOOP(set, growth->num_sets) {
         uint32_t const first = e;
         FOR_LOOP(i, growth->num_placed) {
@@ -321,7 +356,8 @@ static void R_GrowPatch(war3map_t const *map, patch_t *patch, uint32_t signature
         if (cx + 1 < map->width && cy + 1 < map->height) R_GrowTile(map, cx, cy, built, num_built);
     }
     *growth = (growth_t){ .work = { .run = R_WritePatch, .ud = growth }, .signature = signature, .num_placed = foliage.num_placed,
-                          .num_sets = foliage.num_sets };
+                          .num_sets = foliage.num_sets, .verts = foliage.num_placed * SHADE_VERTS,
+                          .elems = foliage.num_placed * SHADE_TRIANGLES * 3 };
     FOR_LOOP(i, foliage.num_placed)
         growth->verts += foliage.placed[i].plant->mesh->num_vertices, growth->elems += foliage.placed[i].plant->mesh->num_triangles;
     growth->placed = ri.MemAlloc((long)(MAX(foliage.num_placed, 1) * sizeof(*growth->placed)));
@@ -406,7 +442,7 @@ static void R_FoliageWind(modelProg_t *shader) {
         Matrix4_identity(bone);
         if (!i) continue;
         float const turn = (float)(tr.viewDef.time % WIND_PERIOD) / WIND_PERIOD - (float)i / WIND_BONES;
-        float const lean = (0.4f + 0.6f * sinf(turn * 2.0f * (float)M_PI)) * WIND_REACH;
+        float const lean = sinf(turn * 2.0f * (float)M_PI) * WIND_REACH;
         bone->v[12] = lean, bone->v[13] = lean * 0.5f;
     }
 }
@@ -432,6 +468,39 @@ static void R_FoliagePushers(modelProg_t *shader) {
     shader->state.boneCount = BZ_PLANT_PUSHERS_AT + BZ_PLANT_PUSHERS / 4;
 }
 _Static_assert(WIND_BONES < BZ_PLANT_PUSHERS_AT, "the wind's bones come before the pushers");
+
+static void R_DrawPlantRuns(patch_t *const *patches, uint32_t count, uint32_t set) {
+    FOR_LOOP(i, count) FOR_LOOP(r, patches[i]->num_runs) {
+        plantRun_t const *run = patches[i]->runs + r;
+        if (run->set == set)
+            R_DrawIndexedBuffer32(patches[i]->buffer, &(drawElements_t){ .count = run->count, .offset = run->first * sizeof(uint32_t) });
+    }
+}
+
+/* Blended over the ground: the model's own cut-out leaves a blade steps for edges. */
+static bool R_PlantState(modelProg_t *shader, plantSet_t const *of, float cut) {
+    if (!MDLX_ApplyLayerState(&(mdxLayerState_t){ .shader = shader, .model = of->model, .layer = of->layer })) return false;
+    R_SetAlphaKeyState(false);
+    R_Call(glEnable, GL_BLEND);
+    R_Call(glBlendFunc, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    R_Call(glDepthMask, GL_FALSE);
+    shader->state.alphaKey = false;
+    shader->state.alphaCutoff = cut;
+    shader->state.geosetColor = (vec4_t){ 1.0f, 1.0f, 1.0f, 1.0f };
+    shader->state.uvMatrix = (mat3_t){ .v = { 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
+    return true;
+}
+
+/* Below every plant, those of the patches next to it too. The classic program draws it: there is nothing to light. */
+static void R_DrawPlantShade(modelProg_t *shader, patch_t *const *patches, uint32_t count) {
+    if (!R_PlantState(shader, foliage.sets, 0.0f)) return;
+    shader->state.material = 0;
+    shader->state.unshaded = true;
+    R_BindTexture(tr.texture[TEX_WHITE], 0);
+    R_ApplyShader(shader);
+    R_DrawPlantRuns(patches, count, SHADE_SET);
+    shader->state.unshaded = false;
+}
 
 /* After the ground and before all that lies or stands on it. The plants leave no depth, so that no blade hides a selection
  * ring, a foundation or a shadow drawn later; they are drawn from the back to the front instead. */
@@ -474,26 +543,20 @@ void R_DrawFoliage(void) {
     MDLX_SetLighting(shader, NULL);
     R_FoliageWind(shader);
     R_FoliagePushers(shader);
+    R_DrawPlantShade(shader, drawn, num_drawn);
     FOR_LOOP(set, foliage.num_sets) {
         plantSet_t const *of = foliage.sets + set;
         texture_t const *color = of->model->textures[of->layer->textureId].resolved;
         mdxHdLayer_t hd;
         if (!color) color = R_FindTextureByID(of->id);
-        if (!MDLX_ApplyLayerState(&(mdxLayerState_t){ .shader = shader, .model = of->model, .layer = of->layer })) continue;
+        if (!R_PlantState(shader, of, PLANT_CUT)) continue;
         MDLX_HdLayer(&(mdxHdSource_t){ .model = of->model, .layer = of->layer }, &color, &hd);
         hd.normal = NULL; /* the patch has no tangents */
-        shader->state.geosetColor = (vec4_t){ 1.0f, 1.0f, 1.0f, 1.0f };
-        shader->state.alphaCutoff = PLANT_CUT;
-        R_Call(glDepthMask, GL_FALSE);
-        shader->state.uvMatrix = (mat3_t){ .v = { 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
         MDLX_BindHdLayer(shader, &hd);
         shader->state.material |= BZ_HD_PLANT;
         R_BindTexture(color, 0);
         R_ApplyShader(shader);
-        FOR_LOOP(i, num_drawn) FOR_LOOP(r, drawn[i]->num_runs)
-            if (drawn[i]->runs[r].set == set)
-                R_DrawIndexedBuffer32(drawn[i]->buffer, &(drawElements_t){ .count = drawn[i]->runs[r].count,
-                                                                             .offset = drawn[i]->runs[r].first * sizeof(uint32_t) });
+        R_DrawPlantRuns(drawn, num_drawn, set);
     }
     MDLX_ResetGeosetState(shader, false);
 }

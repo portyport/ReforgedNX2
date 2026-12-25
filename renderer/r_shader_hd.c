@@ -135,13 +135,21 @@ const shader_desc_t sd_model_hd = {
         "const int HD_GLOSSY = " R_GLSL_INT(BZ_HD_GLOSSY) ";\n"
         "const int HD_PLANT = " R_GLSL_INT(BZ_HD_PLANT) ";\n"
         "const float HD_PLANT_GAIN = 2.0;\n" /* measured as HD_GROUND_GAIN is, on a retail picture's flowers */
+        "const float HD_BLADE = 12.0;\n" /* texels across a blade of the grass pictures, all 512 wide */
         "const float HD_RELIEF = 0.8;\n" /* of the normal maps: PostProcessingConfig.txt, NormalMapStrength */
         "const float HD_RIM_POWER = 3.0;\n" /* exponent of 1 - N.V of a layer's own rim light */
         "vec4 frag() {\n"
         "  vec2 uv = (u_uvMatrix * vec3(v_texcoord, 1.0)).xy;\n"
         "  vec4 col = texture(u_texture, uv);\n"
-        "  float alpha = col.a * u_geosetColor.a * v_color.a;\n"
-        "  if (alpha < u_alphaCutoff) discard;\n"
+        "  float alpha = col.a * u_geosetColor.a * v_color.a, cut = u_alphaCutoff;\n"
+        /* A blade ends within a pixel. Where one is narrower than a pixel its texels are mixed with the clear ones beside
+         * it, so it is cut lower there and keeps its width at a smaller render scale. */
+        "  if ((u_material & HD_PLANT) != 0) {\n"
+        "    vec2 size = vec2(textureSize(u_texture, 0)), across = dFdx(uv) * size, down = dFdy(uv) * size;\n"
+        "    cut *= clamp(HD_BLADE * inversesqrt(max(min(dot(across, across), dot(down, down)), 1.0)), 0.8, 1.0);\n"
+        "    alpha = clamp((alpha - cut) / clamp(fwidth(alpha), 0.02, 2.0 * cut) + 0.5, 0.0, 1.0), cut = 0.02;\n" /* clear stays clear */
+        "  }\n"
+        "  if (alpha < cut) discard;\n"
         "#ifdef USE_FOGOFWAR\n"
         "  float fog = texture(u_fogOfWar, v_texcoord2.xy).r;\n"
         "  if (fog <= 0.0 && (u_fogMask == 1 || u_fogMask == 3)) discard;\n"

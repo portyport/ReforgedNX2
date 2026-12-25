@@ -631,6 +631,7 @@ typedef struct mdxCameraView_s {
     float aspect;
     mat4_t *output;
     mat4_t *light;
+    bool portrait; /* `light` is that of a portrait of the Reforged graphics, for its shadows */
 } mdxCameraView_t;
 
 typedef struct {
@@ -797,6 +798,7 @@ void MDX_RenderModel(renderEntity_t const *entity, mdxModel_t const *model, mat4
 bool MDLX_TraceModel(renderEntity_t const *ent, line3_t const *line, vec3_t *intersection, traceHitTier_t *tier);
 bool MDLX_TraceWalkableSurface(renderEntity_t const *ent, line3_t const *line, vec3_t *intersection);
 bool MDLX_ExtractCamera(mdxCameraView_t const *view);
+void MDLX_FitPortraitLight(vec3_t const *at, float reach, mat4_t *out);
 bool MDLX_SetEntityAnimationFrame(model_t const *model, cstring_t anim, renderEntity_t *entity);
 void MDLX_DrawSpriteInstance(drawSprite_t const *sprite, color32_t tint);
 void MDLX_ReleaseSprites(mdxModel_t *model);

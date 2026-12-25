@@ -2,6 +2,7 @@
 #include "renderer/r_local.h"
 #include <ctype.h>
 
+#define PORTRAIT_SHADOW_MARGIN 1.5f // times what the camera shows there: shoulders and hair behind it are in the picture too
 #define MDX_CAMERA_VERTICAL_SHARE 0.6f // ratio; 4:3 height/diagonal of the authored FOV; retail 1.29.2 menus
                                        // fit it at every window shape; not for portraits (RDF_PORTRAIT)
 
@@ -17,7 +18,10 @@
 //} mdxVertexAttribute_t;
 
 
-static bool R_GetModelCameraMatrix(mdxCameraView_t const *camera_view, vec3_t *root) {
+/* What a portrait shows: a place, and how far from it the picture's corners are. */
+typedef struct { vec3_t at; float reach; } mdxShown_t;
+
+static bool R_GetModelCameraMatrix(mdxCameraView_t const *camera_view, vec3_t *root, mdxShown_t *shown) {
     mdxModel_t const *model = camera_view->model;
     uint32_t frame = camera_view->frame;
     uint32_t camera_index = camera_view->camera_index;
@@ -82,6 +86,13 @@ static bool R_GetModelCameraMatrix(mdxCameraView_t const *camera_view, vec3_t *r
     Matrix4_lookAt(&view, &eye, &dir, &up);
     Matrix4_multiply(&projection, &view, output);
     *root = target;
+    /* The cameras of the Reforged art aim 10 units ahead of themselves, whatever they show. That stands over the model's
+     * origin, so it is where the look passes the vertical there. */
+    float const flat = dir.x * dir.x + dir.y * dir.y;
+    float const ahead = flat > EPSILON ? MAX(-(eye.x * dir.x + eye.y * dir.y) / flat, 1.0f) : 1.0f;
+    vec3_t const look = Vector3_scale(&dir, ahead);
+    shown->at = Vector3_add(&eye, &look);
+    shown->reach = Vector3_len(&look) * tanf(fov_deg * (float)M_PI / 360.0f) * sqrtf(1.0f + aspect * aspect);
     return true;
 }
 
@@ -322,10 +333,13 @@ static mdxSequence_t const *R_SelectUISequence(mdxModel_t const *mdx, cstring_t 
 bool MDLX_ExtractCamera(mdxCameraView_t const *view) {
     vec3_t root;
     vec3_t lightAngles = { 10, 270, 0 };
+    mdxShown_t shown;
     bool ok;
     if (!view) return false;
-    ok = R_GetModelCameraMatrix(view, &root);
-    if (ok && view->light) {
+    ok = R_GetModelCameraMatrix(view, &root, &shown);
+    if (ok && view->light && view->portrait) {
+        MDLX_FitPortraitLight(&shown.at, shown.reach * PORTRAIT_SHADOW_MARGIN, view->light);
+    } else if (ok && view->light) {
         Matrix4_sunLight(&lightAngles, &root, PORTRAIT_SHADOW_SIZE, view->light);
     }
     return ok;

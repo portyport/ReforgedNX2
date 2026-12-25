@@ -187,6 +187,7 @@ static void R_RenderFrameNative(viewDef_t const *viewDef) {
         }
         Frustum_Calculate(&tr.viewDef.viewProjectionMatrix, &tr.viewDef.frustum);
         R_SetSceneLight();
+        R_BeginPortraitShadow();
         R_SetupViewport(&tr.viewDef.viewport);
         R_SetupScissor(&tr.viewDef.scissor);
         R_SetupGL(false);
@@ -215,6 +216,7 @@ static void R_RenderFrameNative(viewDef_t const *viewDef) {
         if (temporary_particle_scene || (tr.viewDef.rdflags & RDF_NOPARTICLES))
             R_ClearParticleScene(particle_scene);
         R_RevertSettings();
+        R_EndPortraitShadow();
         tr.render_phase = saved_phase;
         if (viewDef->rdflags & RDF_NOWORLDMODEL) tr.viewDef = saved;
         return;
@@ -284,11 +286,12 @@ void R_RenderFrame(viewDef_t const *viewDef) {
     if (!(view.rdflags & RDF_NOWORLDMODEL)) tr.view_image = view.viewport;
     if (view.rdflags & RDF_FILL_SCISSOR) R_FillScissor(&view);
     R_ProfileStage(RP_SCALE);
-    bool scaled = R_BeginScaledView(&view);
+    bool const portrait = R_BeginPortrait(&view), scaled = !portrait && R_BeginScaledView(&view);
     R_ProfileStage(RP_WORLD);
     R_RenderFrameNative(&view);
     R_ProfileStage(RP_SCALE);
     if (scaled) R_EndScaledView(&view);
+    if (portrait) R_EndPortrait();
     if (tr.hdr && !(view.rdflags & RDF_NOWORLDMODEL)) R_HDRCaptureScene();
     R_ProfileStage(RP_UI);
 }
