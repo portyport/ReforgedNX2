@@ -39,7 +39,7 @@ It is currently built for version **3.0.1.24371** of the game.
 * Reign of Chaos and The Frozen Throne in one app, with every campaign on one screen.
 * All three graphics modes from the current PC version: **Classic**, **Reforged** and **Definitive Edition**.
 * Five graphics presets, from 120 FPS to best looking, or set everything yourself.
-* A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
+* A controller layout made for handheld play, plus USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
 > **Status: beta.** It runs well and you can play it now. Expect some bugs.
@@ -149,7 +149,7 @@ Open an issue with the map, the graphics mode, what you did, and `reforged.log` 
 
 * **Reforged and Definitive graphics.** The original engine only had Classic. The lighting, materials, water, plants, particle effects and facial animation were all written for this project.
 * **A Vulkan renderer**, which the Switch 2 version runs on.
-* **The Switch 2 port**, with its own controller layout and Joy-Con mouse support.
+* **The Switch 2 port**, with its own controller layout.
 * **Support for game version 3.0.1.**
 
 ## Built off the backs of kings
