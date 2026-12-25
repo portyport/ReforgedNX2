@@ -13,7 +13,7 @@
 #define VKR_MIPS 15             // mip levels of a 16384 texel side
 #define VKR_SWAP_MAX 8          // swapchain images
 
-/* A range of host-visible memory. `slab` and `kind` return it to where it came from. */
+/* A range of memory: host-visible, or the GPU's own, which has no `map`. `slab` and `kind` return it to where it came from. */
 typedef struct {
     VkBuffer buffer;
     VkDeviceSize offset;
@@ -58,6 +58,7 @@ typedef struct {
     vkSpan_t span;
     uint32_t size;
     uint64_t used, written;   /* the submissions that last read it and that last copied into it */
+    bool fixed;               /* written once and drawn often: lies in the GPU's own memory */
 } vkBuffer_t;
 
 typedef struct { bool on, norm; uint8_t size; GLenum type; uint32_t stride, offset; GLuint buffer; } vkAttrib_t;
@@ -198,12 +199,12 @@ void VKR_Flush(void); /* submits what is recorded and waits for it */
 void VKR_FitDrawable(void);
 
 /* vk_memory.c */
-void VKR_AllocSpan(uint32_t size, vkSpan_t *span);
+void VKR_AllocSpan(uint32_t size, bool fixed, vkSpan_t *span); /* fixed: only the GPU sees it */
 void VKR_FreeSpan(vkSpan_t *span);                      /* once the GPU is done with it */
 vkSpan_t VKR_Transient(uint32_t size, uint32_t align);  /* lives until this submission is done */
 VkDescriptorSet VKR_TransientSet(vkSpan_t const *span); /* a uniform block's descriptor over the span's buffer */
 bool VKR_StageFull(void); /* so much waits to be copied that it should be submitted before more is added */
-void VKR_AllocImageMemory(VkImage image, vkImageMemory_t *memory);
+void VKR_AllocImageMemory(vkImage_t *image, VkImageUsageFlags usage);
 void VKR_FreeImage(vkImage_t *image);                   /* once the GPU is done with it */
 void VKR_Reclaim(vkFrame_t *frame);
 void VKR_ShutdownMemory(void);

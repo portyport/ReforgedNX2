@@ -127,7 +127,8 @@ static void CopyLevels(vkTexture_t *texture, VkCommandBuffer cmd) {
 
 static VkImageUsageFlags TextureUsage(VkFormat format) {
     VkImageUsageFlags const all = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (format == vkr.depth_format) return all | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    /* Nothing is ever copied into depth, and the console's driver keeps no coarse depth for a picture that allows it. */
+    if (format == vkr.depth_format) return VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     return FormatOf(format).block > 1 ? all : all | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 }
 
@@ -146,6 +147,12 @@ static void MakePicture(vkTexture_t *texture, uint32_t least_levels) {
         texture->sampler = VK_NULL_HANDLE;
     }
     VkCommandBuffer const cmd = WriteCommands(&old);
+    if (texture->format == vkr.depth_format) {
+        VKR_Barrier(cmd, &texture->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (!fits) VKR_FreeImage(&old);
+        texture->waiting_mask = 0;
+        return;
+    }
     VKR_Barrier(cmd, &texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     if (!fits && old.image && old.format == texture->format && old.w == texture->image.w && old.h == texture->image.h) {
         VKR_Barrier(cmd, &old, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

@@ -816,6 +816,7 @@ void Cvar_Init(void) {
     Cvar_GetD("r_ground_cull",    "1",                 CVAR_ARCHIVE, "skip off-screen Warcraft III ground segments");
     Cvar_GetD("r_unit_shadows",   "1",                 CVAR_ARCHIVE | CVAR_UI,
               "shadows: 0=off, 1=classic (shadow textures and baked terrain shadows), 2=real-time shadow map, 3=a coarser one, 4=a finer one");
+    Cvar_GetD("r_gpu_test",       "0",                 0,            "Extra work for the graphics chip in every frame, to measure it: 1=arithmetic, 2=copies of a picture; 0=off");
 #ifdef __SWITCH__ /* the owner saw odd trees in the first build that had it; no PC shows a difference (docs/nx/status.md) */
 #define BZ_EARLY_DEPTH_DEFAULT "0"
 #else

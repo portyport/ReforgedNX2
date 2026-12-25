@@ -222,7 +222,7 @@ void vkgl_ReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLen
     VKR_BlitImage(vkr.frame->main, from, (int[]){ x, y, x + w, y + h }, copy.image, (int[]){ 0, 0, w, h }, VK_FILTER_NEAREST);
     VKR_Barrier(vkr.frame->main, &copy, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     vkSpan_t span;
-    VKR_AllocSpan((uint32_t)w * (uint32_t)h * 4, &span);
+    VKR_AllocSpan((uint32_t)w * (uint32_t)h * 4, false, &span);
     vkCmdCopyImageToBuffer(vkr.frame->main, copy.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, span.buffer, 1, &(VkBufferImageCopy){
         .bufferOffset = span.offset, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { (uint32_t)w, (uint32_t)h, 1 } });
     vkCmdPipelineBarrier(vkr.frame->main, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1,

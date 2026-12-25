@@ -60,6 +60,7 @@ void R_AddShimmer(shimmerQuad_t const *quad);
 bool R_DrawShimmer(shimmerView_t const *in);
 bool R_PostComposite(postComposite_t const *in);
 void R_PostGamma(GLuint drawable, size2_t size);
+void R_PostTest(void); /* r_gpu_test */
 GLuint R_HDRBegin(GLuint drawable, float displayPeak);
 void R_HDRCaptureScene(void);
 int R_HDRPeak(void);

@@ -2014,6 +2014,17 @@ static void CL_ContinueLoading_f(void) {
     if (!CL_ContinueLoading(SDL_GetTicks())) fprintf(stderr, "continue_loading: the loading screen is not waiting\n");
 }
 
+/* wait_map: the rest of the command buffer runs once a map is loaded and played, however long that takes. A loading
+ * screen that waits for a key goes on. */
+static void CL_WaitMap_f(void) {
+    CL_ContinueLoading(SDL_GetTicks());
+    if (cls.state == ca_active && cl.playerstate.client_ui_state != CLIENT_UI_LOADING) return;
+    Cbuf_InsertText("wait\nwait_map");
+}
+
+/* hold_game [0]: the logic stands still while the picture is drawn on, for measuring one view; 0 lets it go on. */
+static void CL_HoldGame_f(void) { if (SV_IsActive()) SV_SetPaused(strcmp(Cmd_Argv(1), "0") != 0); }
+
 void CL_Init(void) {
     videoMode_t mode;
 
@@ -2109,6 +2120,8 @@ void CL_Init(void) {
     Cmd_AddCommand("rejoin", CL_Rejoin_f);
     Cmd_AddCommand("continue_loading", CL_ContinueLoading_f);
     if (!Cmd_Exists("screenshot")) Cmd_AddCommand("screenshot", CL_Screenshot_f);
+    if (!Cmd_Exists("wait_map")) Cmd_AddCommand("wait_map", CL_WaitMap_f);
+    if (!Cmd_Exists("hold_game")) Cmd_AddCommand("hold_game", CL_HoldGame_f);
     Cmd_AddCommand("menu_restart", CL_MenuRestart_f);
     Cmd_AddCommand("open_maps_folder", CL_OpenMapsFolder_f);
     Cmd_AddCommand("import_map", CL_ImportMap_f);

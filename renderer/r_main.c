@@ -1378,6 +1378,7 @@ void R_EndFrame(void) {
         r_default_framebuffer = R_HDREnd();
         tr.hdr = false;
     } else R_PostGamma(r_default_framebuffer, tr.drawableSize);
+    R_PostTest();
     R_BindDefaultFramebuffer();
     R_FinishFrameStats();
     R_UpdateSwapInterval();

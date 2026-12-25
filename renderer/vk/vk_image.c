@@ -13,7 +13,7 @@ void VKR_MakeImage(vkImage_t *image, VkImageUsageFlags usage) {
               .flags = image->layers == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0, .imageType = VK_IMAGE_TYPE_2D, .format = image->format, .extent = { image->w, image->h, 1 },
               .mipLevels = image->levels, .arrayLayers = image->layers, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
               .usage = usage }, NULL, &image->image), "vkCreateImage");
-    VKR_AllocImageMemory(image->image, &image->memory);
+    VKR_AllocImageMemory(image, usage);
     VkImageViewCreateInfo info = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = image->image,
                                    .viewType = image->layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, .format = image->format,
                                    .subresourceRange = { image->aspect, 0, image->levels, 0, image->layers } };

@@ -1,5 +1,6 @@
-/* vk_buffer.c - vertex, index and pixel buffers, and vertex arrays. Data goes straight into memory the GPU reads; a
- * buffer the GPU may still be reading gets fresh memory instead, so nothing ever waits. */
+/* vk_buffer.c - vertex, index and pixel buffers, and vertex arrays. What is drawn once goes straight into memory the GPU
+ * reads; GL_STATIC_DRAW's is copied into the GPU's own, which it reads faster. A buffer the GPU may still be reading gets
+ * fresh memory instead, so nothing ever waits. */
 #ifdef BZ_VULKAN
 #include "vk_local.h"
 
@@ -71,24 +72,36 @@ static bool Busy(vkBuffer_t const *buffer) { return buffer->used > vkr.done || b
 
 static void Renew(vkBuffer_t *buffer, uint32_t size) {
     VKR_FreeSpan(&buffer->span);
-    VKR_AllocSpan(size, &buffer->span);
+    VKR_AllocSpan(size, buffer->fixed, &buffer->span);
     buffer->used = buffer->written = 0;
+}
+
+/* Data for memory the processor cannot write to goes by way of the ring. */
+static void Stage(vkBuffer_t *buffer, uint32_t offset, uint32_t size, void const *data) {
+    if (!size) return;
+    vkSpan_t const from = VKR_Transient(size, 16);
+    memcpy(from.map, data, size);
+    CopySpan(&from, 0, &buffer->span, offset, size);
+    buffer->written = vkr.serial;
 }
 
 void vkgl_BufferData(GLenum target, GLsizeiptr size, void const *data, GLenum usage) {
     vkBuffer_t *buffer = Bound(target);
-    (void)usage;
     if (!buffer || size < 0) return;
-    if (Busy(buffer) || buffer->span.size < (uint32_t)size || (buffer->span.size > 4096 && buffer->span.size / 4 > (uint32_t)size)) Renew(buffer, (uint32_t)size);
+    bool const fixed = usage == GL_STATIC_DRAW, moves = fixed != buffer->fixed;
+    if (fixed && data && VKR_StageFull()) VKR_Flush(); /* a map's models, one after the other, would else all wait at once */
+    buffer->fixed = fixed;
+    if (moves || Busy(buffer) || buffer->span.size < (uint32_t)size || (buffer->span.size > 4096 && buffer->span.size / 4 > (uint32_t)size)) Renew(buffer, (uint32_t)size);
     buffer->size = (uint32_t)size;
-    if (data) memcpy(buffer->span.map, data, (size_t)size);
+    if (data && fixed) Stage(buffer, 0, (uint32_t)size, data);
+    else if (data) memcpy(buffer->span.map, data, (size_t)size);
 }
 
 /* A buffer this frame has drawn from must keep what it held for those draws: later writes go to a copy of it. */
 static void Separate(vkBuffer_t *buffer) {
     if (buffer->used != vkr.serial) return;
     vkSpan_t old = buffer->span;
-    VKR_AllocSpan(buffer->size, &buffer->span);
+    VKR_AllocSpan(buffer->size, buffer->fixed, &buffer->span);
     CopySpan(&old, 0, &buffer->span, 0, buffer->size);
     VKR_FreeSpan(&old);
     buffer->used = 0, buffer->written = vkr.serial;
@@ -97,12 +110,9 @@ static void Separate(vkBuffer_t *buffer) {
 void vkgl_BufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void const *data) {
     vkBuffer_t *buffer = Bound(target);
     if (!buffer || offset < 0 || size <= 0 || (uint64_t)offset + (uint64_t)size > buffer->size) return;
-    if (!Busy(buffer)) { memcpy(buffer->span.map + offset, data, (size_t)size); return; }
+    if (!buffer->fixed && !Busy(buffer)) { memcpy(buffer->span.map + offset, data, (size_t)size); return; }
     Separate(buffer);
-    vkSpan_t const from = VKR_Transient((uint32_t)size, 16);
-    memcpy(from.map, data, (size_t)size);
-    CopySpan(&from, 0, &buffer->span, (uint32_t)offset, (uint32_t)size);
-    buffer->written = vkr.serial;
+    Stage(buffer, (uint32_t)offset, (uint32_t)size, data);
 }
 
 void vkgl_CopyBufferSubData(GLenum from, GLenum to, GLintptr read, GLintptr write, GLsizeiptr size) {
@@ -116,7 +126,7 @@ void vkgl_CopyBufferSubData(GLenum from, GLenum to, GLintptr read, GLintptr writ
 /* The renderer maps only to write, and either all of a buffer or a part of it nothing was drawn from. */
 void *vkgl_MapBufferRange(GLenum target, GLintptr offset, GLsizeiptr size, GLbitfield access) {
     vkBuffer_t *buffer = Bound(target);
-    if (!buffer || offset < 0 || size <= 0 || (uint64_t)offset + (uint64_t)size > buffer->size) return NULL;
+    if (!buffer || buffer->fixed || offset < 0 || size <= 0 || (uint64_t)offset + (uint64_t)size > buffer->size) return NULL;
     if (!(access & GL_MAP_UNSYNCHRONIZED_BIT) && Busy(buffer)) {
         if (!(access & GL_MAP_INVALIDATE_BUFFER_BIT)) return NULL; /* the caller falls back to a plain upload */
         Renew(buffer, buffer->size);

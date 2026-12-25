@@ -102,6 +102,14 @@ static shader_desc_t const sd_post_gamma = R_POST_DESC("post_gamma",
     "  return vec4(pow(c.rgb, vec3(1.0 / u_gamma)), 1.0);\n"
     "}\n");
 
+/* r_gpu_test 1: 2,048 multiplications and additions a pixel, each waiting for the last. */
+static shader_desc_t const sd_post_work = R_POST_DESC("post_work",
+    "vec4 frag() {\n"
+    "  vec4 v = vec4(v_texcoord, v_texcoord.yx + 0.25);\n"
+    "  for (int i = 0; i < 128; ++i) { v = v * v.yzwx + 0.125; v = v * v.zwxy + 0.0625; v = v * v.wxyz + 0.25; v = v * v.yxwz + 0.03125; }\n"
+    "  return v;\n"
+    "}\n");
+
 static shader_desc_t const sd_post_fxaa = R_POST_DESC("post_fxaa",
     "const float AA_LEAST = 0.05, AA_SHARE = 0.15;\n" /* contrast an edge has at least, alone and of the brightest beside it */
     "const int AA_STEPS = 9;\n"
@@ -228,8 +236,8 @@ static shader_desc_t const sd_post_rcas = R_POST_DESC("post_rcas",
 #undef SHADER_TYPE
 
 static struct {
-    postProg_t copy, gamma, fxaa, easu, rcas, occlude, smooth, scene_copy, distance_copy, shimmer, bend;
-    postTarget_t ao[2], scene, distance, shifts, straight;
+    postProg_t copy, gamma, work, fxaa, easu, rcas, occlude, smooth, scene_copy, distance_copy, shimmer, bend;
+    postTarget_t ao[2], scene, distance, shifts, straight, tests[2];
     postTarget_t pass[R_POST_MAX_PASSES - 1], frame; /* passes alternate between two targets; the last writes the drawable */
     bool loaded, failed;
     char chain[64];           /* the chain last logged, so a change is logged once */
@@ -249,6 +257,7 @@ static bool R_PostLoad(void) {
     struct { shader_desc_t const *desc; postProg_t *prog; } const progs[] = {
         { &sd_post_copy, &post.copy },
         { &sd_post_gamma, &post.gamma },
+        { &sd_post_work, &post.work },
         { &sd_post_fxaa, &post.fxaa },
         { &sd_post_easu, &post.easu },
         { &sd_post_rcas, &post.rcas },
@@ -376,6 +385,25 @@ bool R_PostComposite(postComposite_t const *in) {
     return true;
 }
 
+/* r_gpu_test: work of a known size, whose share of the chip's time says how fast the chip is. 1: 2^20 pixels of 2,048
+ * multiplications; 2: a picture of 8 MB copied 16 times. */
+void R_PostTest(void) {
+    int const test = R_PostCvar("r_gpu_test", "0");
+    size2_t const small = { 1024, 1024 }, large = { 1920, 1080 };
+    if (!test || !R_PostLoad()) return;
+    R_ProfileStage(RP_OTHER); /* not the pass drawn last */
+    R_Call(glDisable, GL_SCISSOR_TEST);
+    if (test == 1 && R_PostTarget(&post.tests[0], small, false)) {
+        R_Call(glBindFramebuffer, GL_FRAMEBUFFER, post.tests[0].fbo);
+        R_Call(glViewport, 0, 0, small.width, small.height);
+        R_PostDraw(&post.work, tr.texture[TEX_WHITE]->texid, small);
+    } else if (test == 2 && R_PostTarget(&post.tests[0], large, false) && R_PostTarget(&post.tests[1], large, false)) FOR_LOOP(i, 16) {
+        R_Call(glBindFramebuffer, GL_READ_FRAMEBUFFER, post.tests[i & 1].fbo);
+        R_Call(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, post.tests[!(i & 1)].fbo);
+        R_Call(glBlitFramebuffer, 0, 0, large.width, large.height, 0, 0, large.width, large.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+}
+
 /* r_gamma over the finished frame: the drawable is copied out and drawn back through the gamma curve. */
 void R_PostGamma(GLuint drawable, size2_t size) {
     float const gamma = ri.CvarString ? (float)atof(ri.CvarString("r_gamma", "1")) : 1.0f;
@@ -392,10 +420,11 @@ void R_PostGamma(GLuint drawable, size2_t size) {
 }
 
 void R_ShutdownPost(void) {
-    postProg_t *const progs[] = { &post.copy, &post.gamma, &post.fxaa, &post.easu, &post.rcas,
+    postProg_t *const progs[] = { &post.copy, &post.gamma, &post.work, &post.fxaa, &post.easu, &post.rcas,
                                   &post.occlude, &post.smooth, &post.scene_copy, &post.distance_copy, &post.shimmer, &post.bend };
     R_HDRShutdown();
     FOR_LOOP(i, 2) R_PostReleaseTarget(&post.ao[i]);
+    FOR_LOOP(i, 2) R_PostReleaseTarget(&post.tests[i]);
     R_PostReleaseTarget(&post.scene);
     R_PostReleaseTarget(&post.distance);
     R_PostReleaseTarget(&post.shifts);

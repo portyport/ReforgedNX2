@@ -75,10 +75,35 @@ static void WriteFirstConfig(void) {
     fclose(file);
 }
 
+/* A script of console commands on the card, test.cfg, is run once, over a copy of the player's settings: what it changes
+ * and the pictures it takes stay in the folder test (docs/nx/switch2.md#a-test-that-runs-by-itself). */
+#define NX_TEST NX_ROOT "/test"
+static bool testing;
+
+static void CopySettings(char const *from, char const *to) {
+    char bytes[4096];
+    size_t got;
+    FILE *in = fopen(from, "rb"), *out = in ? fopen(to, "wb") : NULL;
+    while (out && (got = fread(bytes, 1, sizeof(bytes), in)) > 0) fwrite(bytes, 1, got, out);
+    if (out) fclose(out);
+    if (in) fclose(in);
+}
+
+static bool PrepareTest(void) {
+    if (!Exists(NX_ROOT "/test.cfg")) return false;
+    mkdir(NX_TEST, 0777), mkdir(NX_TEST "/save", 0777);
+    remove(NX_TEST "/run.cfg");
+    if (rename(NX_ROOT "/test.cfg", NX_TEST "/run.cfg")) { fprintf(stderr, "[nx] test.cfg: %s\n", strerror(errno)); return false; }
+    CopySettings(NX_ROOT "/save/config.cfg", NX_TEST "/save/config.cfg");
+    chdir("sdmc:" NX_TEST); /* where pictures go */
+    fprintf(stderr, "[nx] test.cfg runs; settings and saves are those of " NX_TEST "\n");
+    return true;
+}
+
 static void *RunGame(void *unused) {
-    char *argv[] = { NX_ROOT "/reforged.nro", "-play", "-data", NX_ROOT "/game", NULL };
+    char *argv[] = { NX_ROOT "/reforged.nro", "-play", "-data", NX_ROOT "/game", "+set", "com_cmdfile", "sdmc:" NX_TEST "/run.cfg", NULL };
     (void)unused;
-    exit(SDL_main(4, argv)); /* exit is ours, below */
+    exit(SDL_main(testing ? 7 : 4, argv)); /* exit is ours, below */
     return NULL;
 }
 
@@ -121,8 +146,13 @@ int main(int argc, char **argv) {
         return 1;
     }
     WriteFirstConfig();
-    setenv("RECOMPLAUNCHER_DATA", NX_ROOT "/save", 1); /* common/main.c: the folder of everything the player owns */
+    testing = PrepareTest();
+    setenv("RECOMPLAUNCHER_DATA", testing ? NX_TEST "/save" : NX_ROOT "/save", 1); /* common/main.c: the folder of everything the player owns */
     setenv("BZ_VK_CACHE", NX_ROOT "/save/pipelines.bin", 1);
+    u32 speed = 0; /* names the clocks the system gives the program */
+    bool const told = R_SUCCEEDED(appletGetCurrentPerformanceConfiguration(&speed));
+    fprintf(stderr, "[nx] docked=%d, performance mode %d, configuration %#x%s\n", appletGetOperationMode() == AppletOperationMode_Console,
+            (int)appletGetPerformanceMode(), (unsigned)speed, told ? "" : " (not told)");
     appletSetFocusHandlingMode(AppletFocusHandlingMode_SuspendHomeSleep);
 
     game_running = true;

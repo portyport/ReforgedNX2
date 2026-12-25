@@ -210,7 +210,7 @@ void VKR_InitPipelines(void) {
     VKR_Check(vkCreateDescriptorSetLayout(vkr.device, &set, NULL, vkr.set_layouts + 2), "vkCreateDescriptorSetLayout");
     VKR_Check(vkCreatePipelineLayout(vkr.device, &(VkPipelineLayoutCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
               .setLayoutCount = 3, .pSetLayouts = vkr.set_layouts }, NULL, &vkr.layout), "vkCreatePipelineLayout");
-    VKR_AllocSpan(16, &vkr.constants);
+    VKR_AllocSpan(16, false, &vkr.constants);
     memcpy(vkr.constants.map, (float[]){ 0, 0, 0, 1 }, 16);
     keep.read = size;
     VKR_WarmPipelines();
