@@ -147,21 +147,64 @@ static int CoreMHz(void) {
     return best ? (int)(100000000ull / best) : 0;
 }
 
-/* A line when the speed is another than the last one told. */
+/* What the system says of a clock, in MHz, or -1 where it does not tell. Nothing is set. */
+static int ClockMHz(PcvModuleId module) {
+    ClkrstSession session;
+    u32 hz = 0;
+    if (R_FAILED(clkrstOpenSession(&session, module, 3))) return -1;
+    bool const told = R_SUCCEEDED(clkrstGetClockRate(&session, &hz));
+    clkrstCloseSession(&session);
+    return told ? (int)(hz / 1000000) : -1;
+}
+
+/* A line when the speed, the system's clocks, the charger or the battery's state is another than the last one told. */
 static void TellSpeed(void) {
-    static int told;
-    static u32 told_config;
-    int const mhz = CoreMHz();
-    u32 config = 0;
+    typedef struct { int mhz, config, charger, state, cpu, gpu, memory; } speed_t;
+    static speed_t told;
+    speed_t now = { CoreMHz(), 0, -1, -1, -1, -1, -1 };
+    u32 config = 0, charge = 0;
+    PsmChargerType charger;
+    PsmBatteryVoltageState state;
     appletGetCurrentPerformanceConfiguration(&config);
-    if (abs(mhz - told) * 20 <= told && config == told_config) return;
-    u32 charge = 0;
-    PsmChargerType charger = PsmChargerType_Unconnected;
-    bool const power = R_SUCCEEDED(psmInitialize()); /* a system that does not let us ask says so, and the line says -1 */
-    if (power) psmGetBatteryChargePercentage(&charge), psmGetChargerType(&charger), psmExit();
-    fprintf(stderr, "[nx] a core runs at %d MHz, configuration %#x, battery %d%%, charger %d\n", mhz, (unsigned)config,
-            power ? (int)charge : -1, power ? (int)charger : -1);
-    told = mhz, told_config = config;
+    now.config = (int)config;
+    bool power = R_SUCCEEDED(psmInitialize()); /* a system that does not let us ask says so, and the line says -1 */
+    if (power) {
+        if (R_SUCCEEDED(psmGetChargerType(&charger))) now.charger = (int)charger;
+        if (R_SUCCEEDED(psmGetBatteryVoltageState(&state))) now.state = (int)state;
+        power = R_SUCCEEDED(psmGetBatteryChargePercentage(&charge));
+        psmExit();
+    }
+    if (R_SUCCEEDED(clkrstInitialize())) {
+        now.cpu = ClockMHz(PcvModuleId_CpuBus), now.gpu = ClockMHz(PcvModuleId_GPU), now.memory = ClockMHz(PcvModuleId_EMC);
+        clkrstExit();
+    }
+    if (abs(now.mhz - told.mhz) * 20 <= told.mhz) now.mhz = told.mhz; /* a measurement is never twice the same */
+    if (!memcmp(&now, &told, sizeof(now))) return;
+    fprintf(stderr, "[nx] a core runs at %d MHz, configuration %#x, battery %d%% in state %d, charger %d; the system's clocks: %d, graphics %d, memory %d\n",
+            now.mhz, (unsigned)now.config, power ? (int)charge : -1, now.state, now.charger, now.cpu, now.gpu, now.memory);
+    told = now;
+}
+
+/* A memory clock that another program raised stays raised when that program ends, and with it the console runs at
+ * half speed on battery. Put back to the system's own rate at the start and when the console is
+ * docked or undocked; never above it, and no more often, so that a tool the player set up for this keeps the last word. */
+static void ResetMemoryClock(void) {
+    static int mode = -1;
+    static bool ours;
+    int const now = (int)appletGetOperationMode();
+    if (now == mode) return;
+    mode = now;
+    int const usual = now == (int)AppletOperationMode_Console ? 3200 : 2133;
+    ClkrstSession session;
+    if (R_FAILED(clkrstInitialize())) return;
+    int const before = ClockMHz(PcvModuleId_EMC);
+    if ((before > usual + 10 || (ours && before >= 0 && before < usual - 10)) && R_SUCCEEDED(clkrstOpenSession(&session, PcvModuleId_EMC, 3))) {
+        Result const set = clkrstSetClockRate(&session, (u32)usual * 1000000u);
+        clkrstCloseSession(&session);
+        ours |= R_SUCCEEDED(set);
+        fprintf(stderr, "[nx] the memory clock was %d MHz, usual is %d: set back (%#x), now %d\n", before, usual, (unsigned)set, ClockMHz(PcvModuleId_EMC));
+    }
+    clkrstExit();
 }
 
 int main(int argc, char **argv) {
@@ -208,7 +251,7 @@ int main(int argc, char **argv) {
     if (failed) { ShowProblem("The game could not start.", strerror(failed)); return End(1); }
     int waited = 0;
     for (u32 pass = 0; !atomic_load(&game_done); pass++) {
-        if (pass % 250 == 0) TellSpeed(); /* every 5 s, 0.5 ms of work */
+        if (pass % 250 == 0) TellSpeed(), ResetMemoryClock(); /* every 5 s, 0.5 ms of work; the log has the speed before and after */
         if (!atomic_load(&nx_quit) && !appletMainLoop()) atomic_store(&nx_quit, true);
         else atomic_store(&nx_focus, appletGetFocusState() == AppletFocusState_InFocus);
         if (atomic_load(&nx_quit) && ++waited > 250) { /* the system closes the program: nothing goes on after it */
