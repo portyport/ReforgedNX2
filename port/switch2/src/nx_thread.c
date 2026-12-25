@@ -74,6 +74,7 @@ void NX_LeaveThread(void) {
  * that memory until the thread has ended, and libounce gives back only such at the program's end: a thread that was
  * paused instead left a hole, and the homebrew menu ended in it each time the game was closed. */
 int NX_WaitForThreads(int but, int ms) {
+    NX_StopWatch();
     for (int left;; ms -= 10) {
         left = -but;
         mutexLock(&thread_lock);
@@ -177,3 +178,10 @@ Uint32 SDL_GetTicks(void) {
     return (Uint32)(now - atomic_load(&first));
 }
 void SDL_Delay(Uint32 ms) { svcSleepThread((s64)ms * 1000000); }
+
+/* The processor time this thread has had (common/common.h). */
+double Sys_ThreadMs(void) {
+    u64 ticks;
+    if (R_FAILED(svcGetInfo(&ticks, InfoType_ThreadTickCount, CUR_THREAD_HANDLE, TickCountInfo_Total))) return -1.0;
+    return (double)armTicksToNs(ticks) / 1e6;
+}

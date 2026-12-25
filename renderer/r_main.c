@@ -152,15 +152,16 @@ static float R_WaitMs(void) {
 #endif
 }
 
-/* The render scale of this frame: the player's, or less of it while r_auto_scale holds 60 frames a second (or the
- * player's lower limit). Decided once a frame: the frame's other views follow. */
+/* The render scale of this frame: the player's, or less of it while r_auto_scale holds the player's frame limit (60
+ * frames a second without one). Decided once a frame: the frame's other views follow. */
 static int r_view_percent = 100;
 static void R_UpdateViewPercent(void) {
     static autoScale_t scale;
-    int const chosen = atoi(ri.CvarString("r_render_scale", "100")), limit = atoi(ri.CvarString("com_maxfps", "0"));
+    int const chosen = atoi(ri.CvarString("r_render_scale", "100")), limit = Com_ShownRate(atoi(ri.CvarString("com_maxfps", "0")), atoi(ri.CvarString("vid_refresh", "0")));
     r_view_percent = chosen < 50 || chosen > 200 ? 100 : chosen;
     if (!R_CvarEnabled("r_auto_scale", "0")) scale = (autoScale_t){ 0 };
-    else r_view_percent = R_AutoScale(&scale, r_view_percent, R_GpuMs(), 1000.0f / (limit > 0 && limit < 60 ? limit : 60));
+    else r_view_percent = R_AutoScale(&scale, r_view_percent, atoi(ri.CvarString("r_auto_scale_least", "0")), R_GpuMs(),
+                                      1000.0f / (limit > 0 && limit < 120 ? limit : limit ? 120 : 60));
 }
 
 int R_ViewPercent(void) { return r_view_percent; }

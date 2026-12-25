@@ -10,6 +10,7 @@
     UNIFORM_AT(scene.hdr, hdrScene, UT_INT, PRECISION_LOW), \
     UNIFORM_AT(scene.fogMask, fogMask, UT_INT, PRECISION_LOW), \
     UNIFORM_AT(scene.eye, eye, UT_FLOAT_VEC3, PRECISION_HIGH), \
+    UNIFORM_AT(scene.texelBias, texelBias, UT_FLOAT, PRECISION_LOW), \
     UNIFORM_AT(scene.toSun, toSun, UT_FLOAT_VEC3, PRECISION_LOW), \
     UNIFORM_AT(scene.sunColor, sunColor, UT_FLOAT_VEC3, PRECISION_LOW)
 
@@ -210,8 +211,18 @@ shaderBindStats_t R_GetShaderBindStats(void);
     "    float texel = " BZ_SHADOW_TEXEL_GLSL ";\n" \
     "    if (u_lightMode == LIGHTING_ENHANCED) return enh_shadow(depths, p, texel);\n" \
     "    float lit = 0.0;\n" \
+    /* The same nine texels, four at a time. A gather's order: upper left, upper right, lower right, lower left. */ \
+    "#if __VERSION__ >= 400 && !defined(GL_ES)\n" \
+    "    vec2 low = (floor(p.xy / texel)) * texel, high = low + texel;\n" \
+    "    vec4 near = vec4(p.z - SHADOW_BIAS);\n" \
+    "    lit = dot(step(near, textureGather(depths, low)), vec4(1.0));\n" \
+    "    lit += dot(step(near, textureGather(depths, vec2(high.x, low.y))), vec4(0.0, 1.0, 1.0, 0.0));\n" \
+    "    lit += dot(step(near, textureGather(depths, vec2(low.x, high.y))), vec4(1.0, 1.0, 0.0, 0.0));\n" \
+    "    lit += step(near.x, textureGather(depths, high).y);\n" \
+    "#else\n" \
     "    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)\n" \
     "        lit += step(p.z - SHADOW_BIAS, texture(depths, p.xy + vec2(float(x), float(y)) * texel).r);\n" \
+    "#endif\n" \
     "    return lit / 9.0;\n" \
     "}\n" \
     "#endif\n"

@@ -2704,18 +2704,20 @@ Doodads_t const *G_Doodad(uint32_t id) {
 }
 WaterData_t const *G_WaterData(uint32_t id) { static WaterData_t zero; WaterData_t *row = FS_SLKLookup(&water_idx, id); return row ? row : &zero; }
 UberSplatData_t const *G_UberSplat(uint32_t id) { static UberSplatData_t zero; UberSplatData_t *row = FS_SLKLookup(&uber_idx, id); return row ? row : &zero; }
+/* A sound's label is found whatever its capitals, as in Warcraft III: 3.0.1 gives the Hippogryph Rider the voice
+ * "RiddenHippogryph" and lists it as "RiddenHippoGryph". Forty units had no voice for that. */
 UnitAckSounds_t const *G_UnitAckSound(cstring_t name) {
     static UnitAckSounds_t zero;
     if (!name || !*name) return &zero;
     FOR_LOOP(i, g_UnitAckSoundsCount)
-        if (g_UnitAckSounds[i].name && !strcmp(g_UnitAckSounds[i].name, name)) return g_UnitAckSounds + i;
+        if (g_UnitAckSounds[i].name && !strcasecmp(g_UnitAckSounds[i].name, name)) return g_UnitAckSounds + i;
     return &zero;
 }
 UnitAckSounds_t const *G_UnitCombatSound(cstring_t name) {
     static UnitAckSounds_t zero;
     if (!name || !*name) return &zero;
     FOR_LOOP(i, g_UnitCombatSoundsCount)
-        if (g_UnitCombatSounds[i].name && !strcmp(g_UnitCombatSounds[i].name, name)) return g_UnitCombatSounds + i;
+        if (g_UnitCombatSounds[i].name && !strcasecmp(g_UnitCombatSounds[i].name, name)) return g_UnitCombatSounds + i;
     return &zero;
 }
 
@@ -2723,7 +2725,7 @@ UnitAckSounds_t const *G_UISound(cstring_t name) {
     static UnitAckSounds_t zero;
     if (!name || !*name) return &zero;
     FOR_LOOP(i, g_UISoundsCount)
-        if (g_UISounds[i].name && !strcmp(g_UISounds[i].name, name)) return g_UISounds + i;
+        if (g_UISounds[i].name && !strcasecmp(g_UISounds[i].name, name)) return g_UISounds + i;
     return &zero;
 }
 
@@ -2731,7 +2733,7 @@ UnitAckSounds_t const *G_AmbienceSound(cstring_t name) {
     static UnitAckSounds_t zero;
     if (!name || !*name) return &zero;
     FOR_LOOP(i, g_AmbienceSoundsCount)
-        if (g_AmbienceSounds[i].name && !strcmp(g_AmbienceSounds[i].name, name)) return g_AmbienceSounds + i;
+        if (g_AmbienceSounds[i].name && !strcasecmp(g_AmbienceSounds[i].name, name)) return g_AmbienceSounds + i;
     return &zero;
 }
 
@@ -2741,7 +2743,7 @@ UnitAckSounds_t const *G_AbilitySound(cstring_t name) {
 
     if (!name || !*name) return &zero;
     FOR_LOOP(i, g_AbilitySoundsCount)
-        if (g_AbilitySounds[i].name && !strcmp(g_AbilitySounds[i].name, name)) return g_AbilitySounds + i;
+        if (g_AbilitySounds[i].name && !strcasecmp(g_AbilitySounds[i].name, name)) return g_AbilitySounds + i;
     row = G_AmbienceSound(name);
     if (row->name && row->name[0]) return row;
     row = G_UISound(name);
@@ -2752,7 +2754,7 @@ UnitAckSounds_t const *G_AnimSound(cstring_t name) {
     static UnitAckSounds_t zero;
     if (!name || !*name) return &zero;
     FOR_LOOP(i, g_AnimSoundsCount)
-        if (g_AnimSounds[i].name && !strcmp(g_AnimSounds[i].name, name)) return g_AnimSounds + i;
+        if (g_AnimSounds[i].name && !strcasecmp(g_AnimSounds[i].name, name)) return g_AnimSounds + i;
     return &zero;
 }
 
@@ -2760,7 +2762,7 @@ UnitAckSounds_t const *G_DialogSound(cstring_t name) {
     static UnitAckSounds_t zero;
     if (!name || !*name) return &zero;
     FOR_LOOP(i, g_DialogSoundsCount)
-        if (g_DialogSounds[i].name && !strcmp(g_DialogSounds[i].name, name)) return g_DialogSounds + i;
+        if (g_DialogSounds[i].name && !strcasecmp(g_DialogSounds[i].name, name)) return g_DialogSounds + i;
     return &zero;
 }
 

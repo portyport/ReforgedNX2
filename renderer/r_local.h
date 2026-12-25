@@ -251,6 +251,7 @@ typedef struct {
     vec4_t fogBounds; /* the playable edge in fog-texture coordinates (min xy, max xy): R_FogBoundary; zero, no tint */
     vec2_t fogTexels; /* the fog texture's size in texels: the boundary tint's edge ramps over one */
     vec3_t eye;      /* world camera position: the fog's view direction */
+    float texelBias; /* levels finer that textures are read in a view drawn small and scaled up; 0 or less */
     vec3_t toSun;    /* unit vector toward the scene's directional light; zero without one */
     vec3_t sunColor; /* its colour times intensity; zero without one */
     vec3_t ambient;  /* the terrain light's ambient times its intensity: what lit particles get in shade */

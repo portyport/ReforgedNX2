@@ -1007,6 +1007,7 @@ void V_RenderView(void) {
          * map beside the console; SCR_DrawWorldMask keeps the HUD root's own bands black. */
         cl.viewDef.scissor = (rect_t) { 0, 0, 1, 1 };
         cl.viewDef.rdflags = cl.playerstate.rdflags | RDF_FILL_SCISSOR | CL_ReplayViewFlags(); /* full vision: no fog */
+        if (cl.playerstate.client_ui_state == CLIENT_UI_CINEMATIC) cl.viewDef.rdflags |= RDF_CINEMATIC;
         cl.viewDef.player = cl.playerstate.number;
         cl.viewDef.hover_entity = cl.hover_entity;
     

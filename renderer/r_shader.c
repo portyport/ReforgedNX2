@@ -398,7 +398,7 @@ const shader_desc_t sd_default = {
         BZ_FOW_TERRAIN_GLSL
         BZ_GROUND_SHADE_GLSL
         "vec4 frag() {\n"
-        "  vec4 texel = texture(u_texture, v_texcoord);\n"
+        "  vec4 texel = texture(u_texture, v_texcoord, u_texelBias);\n"
         "  vec4 col = texel * v_color * u_baseColor;\n"
         "  vec3 light;\n"
         "#ifdef BZ_CLASSIC_ONLY\n"
@@ -639,7 +639,7 @@ const shader_desc_t sd_model = {
         "#endif\n"
         "vec4 frag() {\n"
         "  vec2 uv = (u_uvMatrix * vec3(v_texcoord, 1.0)).xy;\n"
-        "  vec4 col = texture(u_texture, uv);\n"
+        "  vec4 col = texture(u_texture, uv, u_texelBias);\n"
         "  vec4 tint = u_geosetColor * v_color;\n"
         "#ifdef BZ_CLASSIC_ONLY\n"
         /* As 3.0.1's sd program: the lights add up, and the sum has its limit after the tint, so that a dark unit by a

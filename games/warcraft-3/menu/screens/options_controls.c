@@ -179,6 +179,17 @@ static void OptionsLive_Add(frameDef_t *frame, optionsControl_t const *control) 
     options_live[options_lives++].shown = OptionsLive_Shown(frame, control);
 }
 
+/* What the settings a preset sets hold, as one number: they change without their controls (client/cl_preset.c). */
+static uint32_t OptionsLive_Presets(void) {
+    static optionsControlId_t const ids[] = { OPTC_PRESET, OPTC_FPS_LIMIT, OPTC_PARTICLES, OPTC_UNIT_SHADOWS, OPTC_FOLIAGE,
+        OPTC_TEXTURE_FILTER, OPTC_SHARPENING, OPTC_RENDER_SCALE, OPTC_AUTO_SCALE, OPTC_UPSCALING, OPTC_WATER_QUALITY,
+        OPTC_ANTI_ALIASING, OPTC_OCCLUSION, OPTC_POINT_SHADOWS };
+    uint32_t sum = 0;
+    FOR_LOOP(i, sizeof(ids) / sizeof(*ids)) sum = sum * 31 + (uint32_t)(int32_t)OptionsLive_Cvar(&options_controls[ids[i]]);
+    return sum;
+}
+static uint32_t options_presets; /* the same when the controls were last filled */
+
 /* At each visit: every setting's control shows its cvar. A page this data had no frames for has none to show
  * (OptionsMenu_BuildPages said why). */
 void OptionsMenu_InitControls(OptionsMenu_t const *m) {
@@ -186,7 +197,7 @@ void OptionsMenu_InitControls(OptionsMenu_t const *m) {
         frameDef_t *frame = OptionsLive_Retail(m, options_dead[i]);
         if (frame) UI_SetHidden(frame, true);
     }
-    options_lives = 0;
+    options_lives = 0, options_presets = OptionsLive_Presets();
     FOR_LOOP(i, sizeof(options_retail) / sizeof(*options_retail))
         OptionsLive_Add(OptionsLive_Retail(m, options_retail[i].frame), &options_controls[options_retail[i].id]);
     for (uint32_t p = OPTP_GAMEPLAY + 1; p < OPTP_COUNT; p++) {
@@ -202,14 +213,15 @@ void OptionsMenu_InitControls(OptionsMenu_t const *m) {
     }
 }
 
-/* Every frame the options screen is up: a control the player changed sets its cvar. */
-void OptionsMenu_RefreshControls(void) {
+/* Every frame the options screen is up: a control the player changed sets its cvar, and a preset shows in the others. */
+void OptionsMenu_RefreshControls(OptionsMenu_t const *m) {
     FOR_LOOP(i, options_lives) {
         float const shown = OptionsLive_Shown(options_live[i].frame, options_live[i].control);
         if (shown == options_live[i].shown) continue;
         options_live[i].shown = shown;
         OptionsLive_Write(options_live[i].frame, options_live[i].control, shown);
     }
+    if (OptionsLive_Presets() != options_presets) OptionsMenu_InitControls(m);
 }
 
 static cstring_t OptionsKept_Cvar(uint32_t i) {

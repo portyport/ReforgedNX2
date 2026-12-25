@@ -27,6 +27,7 @@
 #include "cl_control_groups.h"
 #include "cl_input_local.h"
 #include "cl_peers.h"
+#include "cl_preset.h"
 #include "../common/video_modes.h"
 #include "tr_public.h"
 #include "ui_layout.h"
@@ -1260,7 +1261,7 @@ TEST(client_loading, server_worker_requires_completed_client_activation) {
     cl.playerstate.client_ui_state = CLIENT_UI_GAME;
     T_ASSERT(CL_LocalServerWorkerReady());
     cl.playerstate.client_ui_state = CLIENT_UI_CINEMATIC;
-    T_ASSERT(!CL_LocalServerWorkerReady());
+    T_ASSERT(CL_LocalServerWorkerReady());
     cl.playerstate.client_ui_state = CLIENT_UI_GAME;
     cl.loading_waiting = true; T_ASSERT(!CL_LocalServerWorkerReady());
     cl.loading_waiting = false; T_ASSERT(CL_LocalServerWorkerReady());
@@ -3246,7 +3247,7 @@ static void CL_SendSoundEvents(void) {
 bool CL_LocalServerWorkerReady(void) {
     return cls.state == ca_active && cl.precache_ready && cl.refresh_prepped &&
         cl.frame.valid && !cl.loading_waiting &&
-        cl.playerstate.client_ui_state == CLIENT_UI_GAME;
+        cl.playerstate.client_ui_state != CLIENT_UI_LOADING; /* a scene in the map too: its steps cost frames there */
 }
 
 void CL_FramePrepare(uint32_t msec) {
@@ -3265,6 +3266,8 @@ void CL_FramePrepare(uint32_t msec) {
     CL_ProcessSessionRequest();
     CL_Stage("input", 0);
     CL_Input();
+    CL_PresetFrame();
+    CL_ScreenRateFrame();
     CL_CanvasWindowChanged();
     CL_SendUserinfo(false);
     CL_MovieUpdate();

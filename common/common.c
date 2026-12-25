@@ -6,6 +6,7 @@
 #include "replay.h"
 #include "sys_lock.h"
 #include "test.h"
+#include <SDL2/SDL_timer.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -1622,11 +1623,14 @@ void FS_SetOverlay(fsOverlay_t read, void *user) { fs_overlay.read = read, fs_ov
 /* What each thread read since it last asked: a file read by the one that draws is a frame's hitch. */
 static _Thread_local struct {
     uint32_t count;
+    uint64_t ticks;
     char last[96];
 } fs_reads;
 
-uint32_t FS_TakeReads(char last[96]) {
+uint32_t FS_TakeReads(char last[96], double *ms) {
     uint32_t const count = fs_reads.count;
+    if (ms) *ms = (double)fs_reads.ticks * 1000.0 / (double)SDL_GetPerformanceFrequency();
+    fs_reads.ticks = 0;
     memcpy(last, fs_reads.last, sizeof(fs_reads.last));
     fs_reads.count = 0;
     return count;
@@ -1639,7 +1643,10 @@ handle_t FS_ReadFile(cstring_t filename, uint32_t *size) {
     if (!fs_overlay.read || !fs_overlay.read(filename, &data, size, fs_overlay.user)) {
         fs_reads.count++;
         snprintf(fs_reads.last, sizeof(fs_reads.last), "%s", filename);
-        return FS_ReadFileLayered(filename, size, true);
+        uint64_t const start = SDL_GetPerformanceCounter();
+        handle_t const file = FS_ReadFileLayered(filename, size, true);
+        fs_reads.ticks += SDL_GetPerformanceCounter() - start;
+        return file;
     }
     string_t buffer = MemAlloc(*size + 1);
     if (!buffer) return fprintf(stderr, "FS_ReadFile: out of memory for %s (%u bytes)\n", filename, *size), NULL;

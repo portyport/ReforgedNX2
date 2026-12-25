@@ -360,7 +360,7 @@ static bool cargo_unload_move_arrive(edict_t *transport, abilityCall_t const *ca
 }
 
 edict_t *S_CargoTransportForUnit(edict_t const *unit) {
-    if (!unit || !G_AnyComponent(COMPONENT_CARGO)) return NULL;
+    if (!unit || !G_IsInSomeCargo(unit)) return NULL;
     FILTER_EDICTS(transport, transport->inuse) {
         cargo_t const *hold = G_GetCargo(transport);
         if (!hold || hold->count == 0) continue;

@@ -1817,6 +1817,8 @@ void CL_ResetInput(void) {
 /* All controls run together. Bindings and individual options determine which controls are active. */
 static void CL_InputFrame(void) {
     uint32_t now = SDL_GetTicks(), msec = input.last_ms ? MIN(now - input.last_ms, BZ_INPUT_MAX_MSEC) : 0;
+    int const fixed = Cvar_Integer("com_fixed_msec", 0);
+    if (fixed > 0) msec = (uint32_t)fixed;
     input.last_ms = now;
     if (!CL_GameplayInputReady()) {
         if (!gamepad_unready_reset) {
@@ -2443,6 +2445,7 @@ static void CL_ScrollFrame(void) {
     float dt = (last_ms && now > last_ms) ? (now - last_ms) / 1000.0f : 0.0f;
     last_ms = now;
     if (dt > 0.1f) dt = 0.1f; /* clamp after a stall */
+    if (Cvar_Integer("com_fixed_msec", 0) > 0) dt = Cvar_Integer("com_fixed_msec", 0) / 1000.0f;
 
     /* A server-authored modal owns input completely; terminate any world drag
      * that began before the modal arrived. */

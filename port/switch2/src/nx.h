@@ -31,6 +31,8 @@ int NX_StartThread(pthread_t *out, size_t stack, void *(*run)(void *), void *arg
 __attribute__((noreturn)) void NX_LeaveThread(void); /* ends the calling thread, however deep it is */
 int NX_WaitForThreads(int but, int ms); /* for all to end but so many, the main one not counted; how many more are left */
 
+void NX_StopWatch(void); /* nx_watch.c: its thread ends */
+
 /* the log (nx_log.c): what is written to "log:" */
 bool NX_OpenLog(char const *path);
 void NX_CloseLog(void);

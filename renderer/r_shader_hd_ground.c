@@ -87,16 +87,16 @@ const shader_desc_t sd_ground_hd = {
         BZ_HD_WATER_GLSL
         "vec4 frag() {\n"
         "  if (u_surface == SURFACE_WATER) return water_frag();\n"
-        "  vec4 texel = texture(u_texture, v_texcoord), col = texel * v_color * u_baseColor;\n"
+        "  vec4 texel = texture(u_texture, v_texcoord, u_texelBias), col = texel * v_color * u_baseColor;\n"
         "  vec3 dx = dFdx(v_worldPos), dy = dFdy(v_worldPos);\n"
         "  vec2 ux = dFdx(v_texcoord), uy = dFdy(v_texcoord);\n"
         "  vec3 n = normalize(v_normal), view = normalize(u_eye - v_worldPos);\n"
         "  if (n.z > 0.0) n = normalize(vec3(n.xy, mix(n.z, pow(n.z, 8.0), n.z)));\n" /* slopes look steeper */
-        "  vec3 orm = (u_material & HD_HAS_ORM) != 0 ? texture(u_ormMap, v_texcoord).rgb : vec3(1.0, 0.9, 0.0);\n"
+        "  vec3 orm = (u_material & HD_HAS_ORM) != 0 ? texture(u_ormMap, v_texcoord, u_texelBias).rgb : vec3(1.0, 0.9, 0.0);\n"
         "  if ((u_material & HD_HAS_NORMAL) != 0) {\n"
         "    float turn = ux.x * uy.y - uy.x * ux.y;\n" /* negative where the picture lies mirrored */
         "    vec3 t = (dx * uy.y - dy * ux.y) * sign(turn), down = (dy * ux.x - dx * uy.x) * sign(turn);\n"
-        "    n = hd_normal(n, vec4(t, dot(cross(n, t), down) > 0.0 ? -1.0 : 1.0), texture(u_normalMap, v_texcoord).rg, 1.0);\n"
+        "    n = hd_normal(n, vec4(t, dot(cross(n, t), down) > 0.0 ? -1.0 : 1.0), texture(u_normalMap, v_texcoord, u_texelBias).rg, 1.0);\n"
         "  }\n"
         "  if ((u_material & " R_GLSL_INT(BZ_HD_LAID) ") != 0 && col.a <= 0.0) return vec4(0.0);\n"
         "  float visible = u_shadowMode == SHADOW_RECEIVE ? shadow_visibility(u_shadowmap, v_shadow) : 1.0;\n"

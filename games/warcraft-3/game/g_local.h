@@ -5544,6 +5544,7 @@ void G_PerfEndFrame(void);
 void G_PoolsReleaseEdict(edict_t *ent);
 void *G_GetComponent(edict_t const *ent, componentId_t id);
 bool G_AnyComponent(componentId_t id); /* some edict has one; false saves looking through them all */
+bool G_IsInSomeCargo(edict_t const *unit);
 /* Restore and caller-owned test fixtures attach records they already hold;
  * gameplay attaches through the typed G_Add* entries. */
 void G_AttachComponent(edict_t *ent, component_t *record, componentId_t id);

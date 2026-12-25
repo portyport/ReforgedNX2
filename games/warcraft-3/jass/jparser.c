@@ -378,7 +378,7 @@ wordExtractor_t(parse_logical_expression) {
 }
 
 wordExtractor_t(keyword_globals) {
-    token_t *globals = NULL;
+    token_t *globals = NULL, **end = &globals;
     while (!eat_token(p, "endglobals")) {
         token_t *token = alloc_token(TT_GLOBAL);
         if (eat_token(p, "constant")) {
@@ -395,7 +395,7 @@ wordExtractor_t(keyword_globals) {
         if (eat_token(p, "=")) {
             token->init = parse_logical_expression(p);
         }
-        PUSH_BACK(token_t, token, globals);
+        *end = token, end = &token->next;
     }
     return globals;
 }
@@ -544,10 +544,10 @@ static parseClass_t global_keywords[] = {
 };
 
 token_t *JASS_ParseTokens(wordExtractor_t *p) {
-    token_t *tokens = NULL;
+    token_t *volatile tokens = NULL; /* a script's error comes back to the setjmp */
     parser_current = p, line_at = NULL, jass_parse_error = (jassParseError_t){ 0 };
     if (setjmp(exception_env) == 0) {
-        token_t *token = NULL;
+        token_t *token = NULL, *last = NULL; /* walking all of common.j's thousands for each took most of the parse */
         while (*peek_token(p)) {
             grammarFunc_t func = eat_keyword(p, global_keywords);
             uint32_t const line = parser_next_line(p);
@@ -555,9 +555,10 @@ token_t *JASS_ParseTokens(wordExtractor_t *p) {
             /* An empty globals/endglobals block yields no declarations.
              * It is valid (retail AI scripts use it) and contributes no tokens. */
             token = func(p);
-            if (token) {
-                PUSH_BACK(token_t, token, tokens);
-            }
+            if (!token) continue;
+            if (last) last->next = token;
+            else tokens = token;
+            for (last = token; last->next;) last = last->next; /* a globals block gives a list */
         }
         parser_current = NULL;
         return tokens;

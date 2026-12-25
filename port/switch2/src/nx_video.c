@@ -71,6 +71,28 @@ int SDL_GetDisplayBounds(int display, SDL_Rect *area) { (void)display; *area = (
 int SDL_GetDisplayUsableBounds(int display, SDL_Rect *area) { return SDL_GetDisplayBounds(display, area); }
 char const *SDL_GetCurrentVideoDriver(void) { return "switch2"; }
 
+/* Asks for a screen of 120 pictures a second, or 60, and answers how many it shows now (0: not known). The system
+ * decides: the console's own screen can, most televisions cannot. Above 60 a picture is shown when it is done where the
+ * screen can wait for it. */
+int NX_ScreenRate(int want) {
+    static int asked = 60, known = -1;
+    static bool known_vrr;
+    NWindow *const native = nwindowGetDefault();
+    Vi2Display *display;
+    u32 hz = 0;
+    bool vrr = false;
+    if (!native || !nwindowIsValid(native)) return 0;
+    if (want != asked) {
+        Result const result = want > 60 ? nwindowSetFrameRates(native, 0, 0, true) : nwindowSetSwapInterval(native, 1);
+        fprintf(stderr, "[nx] a screen of %d Hz asked for: %#x\n", want, result);
+        asked = want;
+    }
+    if (R_FAILED(nwindowGetVi2Display(native, &display)) || R_FAILED(vi2QueryDisplayRefreshRate(display, &hz, &vrr))) hz = 0;
+    if ((int)hz != known || vrr != known_vrr) fprintf(stderr, "[nx] the screen shows %u Hz%s\n", hz, vrr ? ", or as many as are drawn" : "");
+    known = (int)hz, known_vrr = vrr;
+    return known;
+}
+
 SDL_bool SDL_Vulkan_GetInstanceExtensions(SDL_Window *win, unsigned *count, char const **names) {
     static char const *const wanted[] = { VK_KHR_SURFACE_EXTENSION_NAME, VK_NN_VI_SURFACE_EXTENSION_NAME };
     (void)win;

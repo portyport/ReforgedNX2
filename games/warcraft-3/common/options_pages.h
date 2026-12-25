@@ -87,6 +87,7 @@ static optionsLine_t const interface_lines[] = {
     OPT_LINE(OPTC_MODERN_HUD, 0),
     OPT_LINE(OPTC_REFORGED_COLORS, 0),
     OPT_LINE(OPTC_CLASSIC_CURSOR, OPTF_REFORGED),
+    OPT_LINE(OPTC_REDUCED_VIOLENCE, 0),
     OPT_LINE(OPTC_SIDEPANELS, OPTF_CLASSIC),
     OPT_LINE(OPTC_CINEMATIC_PORTRAITS, 0),
     { OPTL_SHEET },
@@ -119,35 +120,37 @@ static optionsLine_t const multiplayer_lines[] = {
 };
 /* Video: the art and the display, below retail's Gamma row (and the main menu's Display row). */
 static optionsLine_t const video_lines[] = {
+    OPT_LINE(OPTC_PRESET, 0),
     OPT_LINE(OPTC_GRAPHICS, 0),
     { OPTL_NOTE, "Used from the next map on." }, /* a label with that in it ran to two lines, over the next row */
     OPT_LINE(OPTC_FPS_LIMIT, 0),
     OPT_LINE(OPTC_FPS_DISPLAY, 0),
     OPT_LINE(OPTC_VSYNC, 0),
     OPT_LINE(OPTC_HDR, OPTF_DESKTOP),
-    OPT_LINE(OPTC_REDUCED_VIOLENCE, 0),
 };
-/* Image Quality: what the picture costs. The world's detail first, then the finished picture; FSR stands below the
- * render scale it needs. No heading over the second sheet: a console has a row more there, and the last ran into "Next page". */
+/* Image Quality: what the picture costs, a sheet for each kind: what stands in the world, how its surfaces look, and how
+ * much of it is drawn. Upscaling stands below the render scale it works on. No heading over a sheet: a console has a row
+ * more on the last. */
 static optionsLine_t const quality_lines[] = {
     { OPTL_NOTE, "Lower these if the game runs slowly." },
     OPT_LINE(OPTC_PARTICLES, 0),
     OPT_LINE(OPTC_UNIT_SHADOWS, 0),
+    OPT_LINE(OPTC_POINT_SHADOWS, OPTF_REFORGED),
     OPT_LINE(OPTC_FOLIAGE, OPTF_REFORGED),
+    OPT_LINE(OPTC_WATER_QUALITY, OPTF_REFORGED),
+    OPT_LINE(OPTC_WATER, OPTF_CLASSIC),
+    { OPTL_SHEET },
     OPT_LINE(OPTC_TEXTURES, 0),
     { OPTL_NOTE, "Textures: from the next map on." },
-    OPT_LINE(OPTC_LIGHTING, 0),
-    OPT_LINE(OPTC_WATER, OPTF_CLASSIC),
-    OPT_LINE(OPTC_WATER_QUALITY, OPTF_REFORGED),
-    { OPTL_SHEET },
     OPT_LINE(OPTC_TEXTURE_FILTER, 0),
-    OPT_LINE(OPTC_SHARPENING, 0),
+    OPT_LINE(OPTC_LIGHTING, 0),
+    OPT_LINE(OPTC_OCCLUSION, OPTF_REFORGED),
+    { OPTL_SHEET },
     OPT_LINE(OPTC_RENDER_SCALE, 0),
     OPT_LINE(OPTC_AUTO_SCALE, OPTF_CONSOLE),
     OPT_LINE(OPTC_UPSCALING, 0),
+    OPT_LINE(OPTC_SHARPENING, 0),
     OPT_LINE(OPTC_ANTI_ALIASING, 0),
-    OPT_LINE(OPTC_OCCLUSION, OPTF_REFORGED),
-    OPT_LINE(OPTC_POINT_SHADOWS, OPTF_REFORGED),
 };
 /* Sound: how loud first, then what plays. */
 static optionsLine_t const sound_lines[] = {

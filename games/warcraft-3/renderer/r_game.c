@@ -173,6 +173,7 @@ typedef struct {
     cstring_t name;
     cstring_t files;
     cstring_t directory;
+    cstring_t code, flags; /* 3.0.1's rows name their SND key themselves; before, AnimLookups.slk did */
     float volume, pitch, pitch_variance, min_distance, max_distance, distance_cutoff;
 } wc3AnimSound_t;
 typedef struct {
@@ -230,6 +231,8 @@ static slkField_t const anim_sound_schema[] = {
     { "", offsetof(wc3AnimSound_t, name), STB_SLK_STR },
     { "FileNames", offsetof(wc3AnimSound_t, files), STB_SLK_STR },
     { "DirectoryBase", offsetof(wc3AnimSound_t, directory), STB_SLK_STR },
+    { "AnimationEventCode", offsetof(wc3AnimSound_t, code), STB_SLK_STR },
+    { "Flags", offsetof(wc3AnimSound_t, flags), STB_SLK_STR },
     { "Volume", offsetof(wc3AnimSound_t, volume), STB_SLK_FLOAT },
     { "Pitch", offsetof(wc3AnimSound_t, pitch), STB_SLK_FLOAT },
     { "PitchVariance", offsetof(wc3AnimSound_t, pitch_variance), STB_SLK_FLOAT },
@@ -2257,10 +2260,14 @@ static cstring_t R_W3AnimLookupLabel(cstring_t id) {
     return NULL;
 }
 
+/* A row by its label, else by the SND key it is for. */
 static wc3AnimSound_t const *R_W3AnimSound(cstring_t label) {
     if (!label || !*label) return NULL;
     FOR_LOOP(i, anim_sound_count)
-        if (anim_sound_rows[i].name && !strcmp(anim_sound_rows[i].name, label))
+        if (anim_sound_rows[i].name && !strcasecmp(anim_sound_rows[i].name, label))
+            return anim_sound_rows + i;
+    FOR_LOOP(i, anim_sound_count)
+        if (anim_sound_rows[i].code && !strcmp(anim_sound_rows[i].code, label))
             return anim_sound_rows + i;
     return NULL;
 }
@@ -2322,6 +2329,7 @@ static void R_W3PlayAnimSound(wc3EventParams_t const *params, cstring_t id, uint
             fprintf(stderr, "WC3 renderer: MDX %s event's sound '%s' has no AnimSounds row\n", params->family->prefix, id);
         return;
     }
+    if (row->flags && strstr(row->flags, "CINEMATICSONLY") && !(tr.viewDef.rdflags & RDF_CINEMATIC)) return; /* a hero's steps */
     if (!(count = R_W3SoundVariantCount(row))) {
         if (R_W3EventWarningShouldLog("empty-animation-sound", id))
             fprintf(stderr, "WC3 renderer: MDX %s event's sound '%s' has no variants\n", params->family->prefix, id);

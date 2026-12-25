@@ -140,7 +140,7 @@ const shader_desc_t sd_model_hd = {
         "const float HD_RIM_POWER = 3.0;\n" /* exponent of 1 - N.V of a layer's own rim light */
         "vec4 frag() {\n"
         "  vec2 uv = (u_uvMatrix * vec3(v_texcoord, 1.0)).xy;\n"
-        "  vec4 col = texture(u_texture, uv);\n"
+        "  vec4 col = texture(u_texture, uv, u_texelBias);\n"
         "  float alpha = col.a * u_geosetColor.a * v_color.a, cut = u_alphaCutoff;\n"
         /* A blade ends within a pixel. Where one is narrower than a pixel its texels are mixed with the clear ones beside
          * it, so it is cut lower there and keeps its width at a smaller render scale. */
@@ -154,7 +154,7 @@ const shader_desc_t sd_model_hd = {
         "  float fog = texture(u_fogOfWar, v_texcoord2.xy).r;\n"
         "  if (fog <= 0.0 && (u_fogMask == 1 || u_fogMask == 3)) discard;\n"
         "#endif\n"
-        "  vec4 orm = (u_material & HD_HAS_ORM) != 0 ? texture(u_ormMap, uv) : vec4(1.0, 0.9, 0.0, 0.0);\n"
+        "  vec4 orm = (u_material & HD_HAS_ORM) != 0 ? texture(u_ormMap, uv, u_texelBias) : vec4(1.0, 0.9, 0.0, 0.0);\n"
         "  vec3 team = texture(u_teamColor, vec2(0.5)).rgb;\n"
         "  vec3 surface = hd_linear(col.rgb * u_geosetColor.rgb * v_color.rgb);\n"
         "  if ((u_material & HD_PLANT) != 0) surface *= HD_PLANT_GAIN;\n"
@@ -162,13 +162,13 @@ const shader_desc_t sd_model_hd = {
         "  vec3 view = normalize(u_eye - v_worldPos), lit = surface;\n"
         "  vec3 n = dot(v_normal, v_normal) > 0.0 ? normalize(v_normal) : vec3(0.0, 0.0, 1.0);\n"
         "  if (!gl_FrontFacing && (u_material & HD_PLANT) == 0) n = -n;\n" /* a cape's other side; grass is lit from above on both */
-        "  if ((u_material & HD_HAS_NORMAL) != 0) n = hd_normal(n, v_tangent, texture(u_normalMap, uv).rg, HD_RELIEF);\n"
+        "  if ((u_material & HD_HAS_NORMAL) != 0) n = hd_normal(n, v_tangent, texture(u_normalMap, uv, u_texelBias).rg, HD_RELIEF);\n"
         "  if (!u_unshaded) {\n"
         "    float visible = u_shadowMode == SHADOW_RECEIVE ? shadow_visibility(u_shadowmap, v_shadow) : 1.0;\n"
         "    lit = hd_shade(surface, orm.rgb, n, view, v_worldPos, visible, (u_material & HD_GLOSSY) != 0,\n"
         "                   (u_material & HD_PLANT) != 0 ? HD_GROUND_SHARE : HD_MODEL_SHARE);\n"
         "  }\n"
-        "  if ((u_material & HD_HAS_EMISSIVE) != 0) lit += hd_linear(texture(u_emissiveMap, uv).rgb) * u_emissiveGain;\n"
+        "  if ((u_material & HD_HAS_EMISSIVE) != 0) lit += hd_linear(texture(u_emissiveMap, uv, u_texelBias).rgb) * u_emissiveGain;\n"
         "  float rim = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), HD_RIM_POWER) * u_fresnel.a;\n"
         "  lit += hd_linear(mix(u_fresnel.rgb, team, u_fresnelTeam)) * rim;\n"
         "  if ((u_material & HD_PLANT) == 0) lit = hd_grade(lit);\n"

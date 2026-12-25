@@ -86,7 +86,7 @@ Everything stays inside `/switch/reforged-nx/`:
 | **Warcraft III was not found** | The files are in the wrong place. Check that `/switch/reforged-nx/game/Data` exists, and not `game/Warcraft III/Data` |
 | **There is too little memory in this mode** | You started it from the album. Hold **R** while launching a game instead |
 | It starts but maps or textures are missing | The copy is probably incomplete. Run the script above with `-Check`, or copy `Data` again |
-| It is slow | Options > Image Quality: lower Render Scale first (on the second page), then foliage and shadows. Classic graphics are the lightest |
+| It is slow | Options > Video: pick a faster preset, such as Performance or Speed. Classic graphics are the lightest |
 | It crashes | Open an issue with both log files, the map and the graphics mode |
 
 The FPS counter in the corner is on by default. To turn it off, set FPS Display to Off in Options > Video.

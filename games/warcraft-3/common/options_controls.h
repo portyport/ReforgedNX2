@@ -96,6 +96,22 @@ static optionsMenuItem_t const opt_sharpen[] = {
     { "MEDIUM", 50 },
     { "HIGH", 100 },
 };
+static optionsMenuItem_t const opt_preset[] = { /* r_preset: client/cl_preset.c has what each sets */
+#ifdef __SWITCH__
+    { "Speed (120 FPS)", 1 },
+    { "Performance (60)", 2 },
+    { "Balanced (60)", 3 },
+    { "Quality (60)", 4 },
+    { "Maximum (30)", 5 },
+#else
+    { "Speed", 1 },
+    { "Performance", 2 },
+    { "Balanced", 3 },
+    { "Quality", 4 },
+    { "Maximum", 5 },
+#endif
+    { "Custom", 0 },
+};
 static optionsMenuItem_t const opt_scale[] = { /* above 100 supersamples */
     { "200%", 200 },
     { "150%", 150 },
@@ -198,6 +214,7 @@ typedef enum {
     OPTC_MODERN_HUD,
     OPTC_REFORGED_COLORS,
     OPTC_CLASSIC_CURSOR,
+    OPTC_REDUCED_VIOLENCE,
     OPTC_CINEMATIC_PORTRAITS,
     OPTC_QUICK_CAST,
     /* Multiplayer (docs/games/warcraft-3/ally-plans.md) */
@@ -207,12 +224,12 @@ typedef enum {
     OPTC_SHARE_PLANS,
     /* Video */
     OPTC_GAMMA, /* retail's own row, as the Gameplay page's are */
+    OPTC_PRESET,
     OPTC_GRAPHICS,
     OPTC_FPS_LIMIT,
     OPTC_FPS_DISPLAY,
     OPTC_VSYNC,
     OPTC_HDR,
-    OPTC_REDUCED_VIOLENCE,
     /* Image Quality */
     OPTC_PARTICLES,
     OPTC_UNIT_SHADOWS,
@@ -308,6 +325,7 @@ static optionsControl_t const options_controls[OPTC_COUNT] = {
     [OPTC_SHARE_PLANS] = { "cl_share_plans", OPT_CHECK, 1, "My cursor, orders and selections" },
 
     [OPTC_GAMMA] = { "r_gamma", OPT_GAMMA, 1, NULL },
+    [OPTC_PRESET] = OPT_POPUP("r_preset", 0, "Preset:", opt_preset),
     [OPTC_GRAPHICS] = OPT_POPUP("r_graphics", 0, "Graphics:", opt_graphics),
     [OPTC_FPS_LIMIT] = OPT_POPUP("com_maxfps", 64, "FPS Limit:", opt_fps),
     [OPTC_FPS_DISPLAY] = OPT_POPUP("scr_showfps", 0, "FPS Display:", opt_fps_display),
@@ -322,7 +340,7 @@ static optionsControl_t const options_controls[OPTC_COUNT] = {
     [OPTC_TEXTURE_FILTER] = OPT_POPUP("r_anisotropy", 1, "Texture Filter:", opt_aniso),
     [OPTC_SHARPENING] = OPT_POPUP("r_sharpen", 0, "Sharpening:", opt_sharpen),
     [OPTC_RENDER_SCALE] = OPT_POPUP("r_render_scale", 100, "Render Scale:", opt_scale),
-    [OPTC_AUTO_SCALE] = { "r_auto_scale", OPT_CHECK, 0, "Lower it when needed for 60 FPS" }, /* of Render Scale too */
+    [OPTC_AUTO_SCALE] = { "r_auto_scale", OPT_CHECK, 0, "Lower it to hold the FPS Limit" }, /* of Render Scale too */
     [OPTC_UPSCALING] = { "r_upscale", OPT_CHECK, 0, "FSR 1 Upscaling (below 100%)" }, /* of Render Scale, the row above */
     [OPTC_WATER_QUALITY] = OPT_POPUP("r_water_quality", 2, "Water:", opt_water),
     [OPTC_LIGHTING] = { "r_lighting", OPT_CHECK, 0, "Enhanced Lighting" }, /* the renderer's lightingMode_t */

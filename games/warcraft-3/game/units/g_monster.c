@@ -403,6 +403,14 @@ void G_RegisterSelectSounds(edict_t *self, cstring_t label) {
     G_RegisterSoundVariants(self->sound->select, &self->sound->num_select, label, "What");
 }
 
+/* Whether a model's own animation plays the files of this name: AnimSounds lists them, and the client starts them. */
+static bool G_AnimationPlays(cstring_t stem) {
+    FOR_LOOP(i, g_AnimSoundsCount)
+        for (cstring_t files = g_AnimSounds[i].FileNames, at; files && (at = strcasestr(files, stem)); files = at + 1)
+            if (at == files || at[-1] == '/' || at[-1] == '\\' || at[-1] == ',') return true;
+    return false;
+}
+
 /* Populate the unit's cached sound indices from UnitAckSounds.slk using the
  * "unitSound" label (e.g. "Footman").  Falls back gracefully if entries are
  * missing — sounds simply won't fire for that unit. */
@@ -426,7 +434,8 @@ void G_RegisterUnitSounds(edict_t *self) {
         if (model && model[0]) {
             char path[512];
             cstring_t slash = strrchr(model, '\\');
-            for (int numbered = 1; numbered >= 0; numbered--) {
+            snprintf(path, sizeof(path), "%sDeath", slash ? slash + 1 : model);
+            for (int numbered = G_AnimationPlays(path) ? -1 : 1; numbered >= 0; numbered--) {
                 snprintf(path, sizeof(path), "%.*s%sDeath%s.wav",
                          slash ? (int)(slash - model + 1) : 0, model,
                          slash ? slash + 1 : model, numbered ? "1" : "");

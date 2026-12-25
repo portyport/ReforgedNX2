@@ -28,7 +28,8 @@ typedef struct { bool fxaa; int upscale, sharpen; } postSettings_t;
  * applies and a blit will do. FXAA runs before the upscale, RCAS after it; bilinear scaling and FXAA alone end in
  * a copy, since the last pass must write the drawable's size. */
 static inline uint32_t R_PostPlan(postSettings_t set, size2_t size, size2_t native, postPass_t *pass, size2_t *out) {
-    bool const scaled = size.width != native.width || size.height != native.height;
+    /* FSR builds edges for a larger picture; a view drawn larger than the screen is averaged down. */
+    bool const scaled = size.width < native.width || size.height < native.height;
     uint32_t n = 0;
     if (!set.fxaa && set.sharpen <= 0 && !(scaled && set.upscale == 1)) return 0;
     if (set.fxaa) pass[n] = R_POST_FXAA, out[n++] = size;

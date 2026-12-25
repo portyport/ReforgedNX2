@@ -38,12 +38,12 @@ static cstring_t const opts_lft[] = {
     "Interface2Panel",
     "Interface3Panel",
     "Interface4Panel", "Interface5Panel", "Interface6Panel",
-    "Quality2Panel",
+    "Quality2Panel", "Quality3Panel",
     "Sound2Panel",
     NULL,
 };
 
-_Static_assert(sizeof(opts_lft) / sizeof(*opts_lft) == OPTIONS_HOTKEYS + 9, "opts_lft lists a panel for each sheet");
+_Static_assert(sizeof(opts_lft) / sizeof(*opts_lft) == OPTIONS_HOTKEYS + 10, "opts_lft lists a panel for each sheet");
 
 static OptionsMenu_t options_menu;
 static uint32_t current_page = OPTP_GAMEPLAY; /* the page that is up, an optionsPageId_t or OPTIONS_HOTKEYS */
@@ -269,7 +269,7 @@ static void OptionsMenu_Shutdown(void) {
 
 static void OptionsMenu_Refresh(int msec) {
     (void)msec;
-    OptionsMenu_RefreshControls();
+    OptionsMenu_RefreshControls(&options_menu);
 }
 
 static void OptionsMenu_Draw(void) {

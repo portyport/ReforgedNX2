@@ -187,13 +187,19 @@ static bool Casc_ReadFrames(cascFile_t *file) {
     return false;
 }
 
+/* A frame may be megabytes. Between its pieces another thread gets its turn: the game's logic could wait a third of a second
+ * with a voice of 100 KB while a card gave a track or a texture to a loader. */
+#define CASC_READ_PIECE (256u << 10)
 static bool Casc_ReadFrame(cascFile_t *file, cascFrame_t const *frame, uint8_t *out) {
     uint8_t *stored = malloc(frame->encoded ? frame->encoded : 1);
-    bool ok = false;
+    uint32_t const start = file->entry.offset + CASC_SPAN_HEADER + frame->offset;
+    bool ok = true;
     if (!stored) return false;
-    Sys_MutexLock(file->lock);
-    ok = Casc_ReadData(file->casc, file->entry.data, file->entry.offset + CASC_SPAN_HEADER + frame->offset, stored, frame->encoded);
-    Sys_MutexUnlock(file->lock);
+    for (uint32_t at = 0; ok && at < frame->encoded; at += CASC_READ_PIECE) {
+        Sys_MutexLock(file->lock);
+        ok = Casc_ReadData(file->casc, file->entry.data, start + at, stored + at, MIN(CASC_READ_PIECE, frame->encoded - at));
+        Sys_MutexUnlock(file->lock);
+    }
     ok = ok && Casc_DecodeFrame(stored, frame->encoded, out, frame->size);
     free(stored);
     return ok;

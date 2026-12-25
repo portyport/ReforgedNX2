@@ -4,6 +4,7 @@
 #endif
 
 #include "server/routing.h"
+#include "server/sv_routing_nearby.h"
 #include <float.h>
 #include <limits.h>
 #include <stdlib.h>  /* abs (CM_LineIsWalkable) */
@@ -139,7 +140,7 @@ static uint32_t path_search_stamp = 0;
  * an ordinary moving unit temporarily occupies a cell. Zero is reserved. */
 static uint32_t path_map_revision = 0;
 
-/* The walkable regions of the static pathmap, one labelling per mover size (radius_cells - 1), for footprint approach
+/* The regions of the static pathmap, one labelling per kind of mover (label_kinds) and size (radius_cells - 1), for footprint approach
  * points (a worker is sent only to a side of a building its own region touches) and Move's stand point (a point in
  * another region is out of reach). Each is built on its first query after a static change and kept: one labelling for
  * every size was rebuilt whenever orders alternated between sizes, a flood of the whole map per order once every Move
@@ -147,7 +148,11 @@ static uint32_t path_map_revision = 0;
 static struct {
     uint32_t *label;   /* region per cell, 1-based; 0 = not pathable for this size; NULL until first asked */
     uint32_t revision; /* path_map_revision the labels describe; 0 = none yet */
-} static_components[PATH_FOOTPRINT_MAX_CELLS];
+} static_components[4][PATH_FOOTPRINT_MAX_CELLS];
+
+/* What blocks each kind: walkers, flyers, ships, and those that walk and swim. */
+static uint8_t const label_kinds[4] = { CM_PATHING_UNWALKABLE, CM_PATHING_UNFLYABLE, CM_PATHING_UNSWIMMABLE,
+    CM_PATHING_REQUIRE_ALL | CM_PATHING_UNWALKABLE | CM_PATHING_UNSWIMMABLE };
 
 uint32_t CM_GetPathRevision(void) { return path_map_revision; }
 
@@ -325,9 +330,9 @@ void CM_SetupPathMap(uint32_t width, uint32_t height, uint8_t const *cells) {
     SAFE_DELETE(pathmap.walk_water_prefix, MemFree);
     SAFE_DELETE(pathmap.approach_mask, MemFree);
     SAFE_DELETE(pathmap.stamped, MemFree);
-    FOR_LOOP(i, PATH_FOOTPRINT_MAX_CELLS) {
-        SAFE_DELETE(static_components[i].label, MemFree);
-        static_components[i].revision = 0;
+    FOR_LOOP(i, 4 * PATH_FOOTPRINT_MAX_CELLS) {
+        SAFE_DELETE(static_components[i / PATH_FOOTPRINT_MAX_CELLS][i % PATH_FOOTPRINT_MAX_CELLS].label, MemFree);
+        static_components[i / PATH_FOOTPRINT_MAX_CELLS][i % PATH_FOOTPRINT_MAX_CELLS].revision = 0;
     }
     SAFE_DELETE(heatmap_pending, MemFree);
     heatmap_pending_count = heatmap_pending_capacity = 0;
@@ -697,6 +702,14 @@ static void routing_debug_pathtex(edict_t const *ent, point2_t p, pathTexTransfo
 }
 #endif
 
+/* What was worked out from pathmap.original before is out of date. */
+static void static_obstacles_changed(void) {
+    if (pathmap.data) memcpy(pathmap.data, pathmap.original, pathmap.width * pathmap.height);
+    dynamic_stamped = false;
+    static_prefix_stale = true;
+    heatmap_cache_invalidate(); /* the next build uses the updated original */
+}
+
 /* Rebuild static obstacles from the terrain baseline (WPM plus script edits) whenever the
  * game publishes an authoritative footprint change. Ordinary live-unit
  * occupancy is transient and never triggers this shared cache rebuild. */
@@ -734,13 +747,18 @@ void CM_BakeStaticObstacles(void) {
     }
     FOR_LOOP(i, blockers)
         stamp_entity_obstacle(EDICT_NUM(bake_blockers[i]), pathmap.original, false);
-    if (pathmap.data) {
-        memcpy(pathmap.data, pathmap.original, cells);
+    static_obstacles_changed();
+}
+
+/* Take in one new structure: what a whole bake would give, without stamping the level's thousands of trees again. A
+ * blocker only ever adds to the map, in any order; a walkable surface may open it, and goes under the blockers. */
+void CM_AddStaticObstacle(edict_t const *ent) {
+    if (!pathmap.terrain || !pathmap.original) return;
+    if (entity_blocks_static_pathing(ent)) {
+        if (entity_is_live_walkable_surface(ent)) { CM_BakeStaticObstacles(); return; }
+        stamp_entity_obstacle(ent, pathmap.original, false);
     }
-    dynamic_stamped = false;
-    static_prefix_stale = true;
-    /* Invalidate the cache so the next build uses the updated original. */
-    heatmap_cache_invalidate();
+    static_obstacles_changed();
 }
 
 /* Take in one changed terrain cell. What a whole bake would give, without asking every entity again: a script that
@@ -839,6 +857,7 @@ static bool closest_pathable_node_flags(vec2_t const *location, float radius, ui
     float best_dist = FLT_MAX;
     point2_t best = { 0, 0 };
     bool found = false;
+    nearbyAnswer_t const *known;
 
     if (!pathmap.data || !pathmap.original || !pathmap.width || !pathmap.height) {
         return false;
@@ -847,14 +866,16 @@ static bool closest_pathable_node_flags(vec2_t const *location, float radius, ui
         *out = (point2_t){ tx, ty };
         return true;
     }
+    if (dynamic_batch_depth && (known = nearby_find((vec2_t){ fx, fy }, radius_cells))) {
+        *out = (point2_t){ known->x, known->y };
+        return true;
+    }
 
-    for (int search_radius = 1; search_radius <= max_radius && !found; search_radius++) {
+    int const first_ring = dynamic_batch_depth ? nearby_first_ring(tx, ty, radius_cells) : 1;
+    for (int search_radius = first_ring; search_radius <= max_radius && !found; search_radius++) {
         for (int y = ty - search_radius; y <= ty + search_radius; y++) {
-            for (int x = tx - search_radius; x <= tx + search_radius; x++) {
-                if (x != tx - search_radius && x != tx + search_radius &&
-                    y != ty - search_radius && y != ty + search_radius) {
-                    continue;
-                }
+            int const step = abs(y - ty) == search_radius ? 1 : 2 * search_radius; /* only the ring, not the square in it */
+            for (int x = tx - search_radius; x <= tx + search_radius; x += step) {
                 if (!is_pathable_node_for_radius_cells_flags(x, y, radius_cells, blocked_flags)) {
                     continue;
                 }
@@ -873,6 +894,8 @@ static bool closest_pathable_node_flags(vec2_t const *location, float radius, ui
 
     if (found) {
         *out = best;
+        if (dynamic_batch_depth)
+            nearby_keep((nearbyAnswer_t){ { fx, fy }, radius_cells, MAX(abs(best.x - tx), abs(best.y - ty)), best.x, best.y });
     }
     return found;
 }
@@ -896,6 +919,7 @@ bool CM_ClosestPathablePointForRadiusFlags(vec2_t const *location, float radius,
         PERF_INC(unit_stamps);
         dynamic_stamped = dynamic_batch_depth > 0;
         dynamic_stamp_flags = blocked_flags;
+        nearby_forget();
     }
     n = CM_GetNormalizedMapPosition(location->x, location->y);
     tx = (int)floorf(n.x * pathmap.width);
@@ -998,11 +1022,9 @@ static bool closest_pathable_node_original_flags(vec2_t const *location, float r
     }
     for (int search_radius = 1; search_radius <= max_radius && !found; search_radius++) {
         for (int y = ty - search_radius; y <= ty + search_radius; y++) {
-            for (int x = tx - search_radius; x <= tx + search_radius; x++) {
+            int const step = abs(y - ty) == search_radius ? 1 : 2 * search_radius; /* only the ring, not the square in it */
+            for (int x = tx - search_radius; x <= tx + search_radius; x += step) {
                 float cx, cy, dist;
-                if (x != tx - search_radius && x != tx + search_radius &&
-                    y != ty - search_radius && y != ty + search_radius)
-                    continue;
                 if (!is_pathable_node_original_for_radius_cells_flags(x, y, radius_cells, blocked_flags))
                     continue;
                 cx = x + 0.5f;
@@ -1021,20 +1043,20 @@ static bool closest_pathable_node_original_flags(vec2_t const *location, float r
     return found;
 }
 
-/* Label every connected region of cells walkable for one mover size. Four neighbours give the routing flood's own
+/* Label every connected region of cells that one kind and size of mover can stand on. Four neighbours give the routing flood's own
  * regions: it takes a diagonal only when both cardinal cells are pathable. pathheap is the queue; bounded A* uses it
  * only within one synchronous call. */
-static void label_static_components(int radius_cells) {
+static void label_static_components(uint32_t *label, int radius_cells, uint8_t blocked_flags) {
     uint32_t const n = pathmap.width * pathmap.height;
     static point2_t const steps[] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-    uint32_t next = 0, *label = static_components[radius_cells - 1].label;
+    uint32_t next = 0;
 
     PERF_INC(region_labels);
     memset(label, 0, n * sizeof(uint32_t));
     FOR_LOOP(seed, n) {
         uint32_t head = 0, tail = 0;
         if (label[seed] ||
-            !is_pathable_node_original_for_radius_cells(seed % pathmap.width, seed / pathmap.width, radius_cells))
+            !is_pathable_node_original_for_radius_cells_flags(seed % pathmap.width, seed / pathmap.width, radius_cells, blocked_flags))
             continue;
         label[seed] = ++next;
         pathmap.pathheap[tail++] = seed;
@@ -1043,27 +1065,36 @@ static void label_static_components(int radius_cells) {
             FOR_LOOP(i, 4) {
                 int const x = (int)(cell % pathmap.width) + steps[i].x, y = (int)(cell / pathmap.width) + steps[i].y;
                 if (!is_valid_point(x, y) || label[x + y * pathmap.width] ||
-                    !is_pathable_node_original_for_radius_cells(x, y, radius_cells))
+                    !is_pathable_node_original_for_radius_cells_flags(x, y, radius_cells, blocked_flags))
                     continue;
                 label[x + y * pathmap.width] = next;
                 pathmap.pathheap[tail++] = x + y * pathmap.width;
             }
         }
     }
-    static_components[radius_cells - 1].revision = path_map_revision;
 }
 
-/* The walkable region a mover of this size at this point is in (its closest pathable cell's), 0 for none. The labels
- * are rebuilt on the first query after a static footprint change, not on every query. */
+/* The labels for a mover of this size and kind, made again on the first query after a static footprint change, not on
+ * every query. NULL for a kind without any. */
+static uint32_t const *static_labels(int radius_cells, uint8_t blocked_flags) {
+    FOR_LOOP(kind, 4) {
+        if (label_kinds[kind] != blocked_flags) continue;
+        uint32_t **label = &static_components[kind][radius_cells - 1].label;
+        uint32_t *revision = &static_components[kind][radius_cells - 1].revision;
+        if (!*label) *label = MemAlloc(pathmap.width * pathmap.height * sizeof(uint32_t));
+        if (*revision != path_map_revision) label_static_components(*label, radius_cells, blocked_flags);
+        *revision = path_map_revision;
+        return *label;
+    }
+    return NULL;
+}
+
+/* The walkable region a mover of this size at this point is in (its closest pathable cell's), 0 for none. */
 static uint32_t static_component_of(vec2_t const *location, float radius, int radius_cells) {
     point2_t cell;
     if (!pathmap.original || !closest_pathable_node_original_flags(location, radius, CM_PATHING_UNWALKABLE, &cell))
         return 0;
-    if (!static_components[radius_cells - 1].label)
-        static_components[radius_cells - 1].label = MemAlloc(pathmap.width * pathmap.height * sizeof(uint32_t));
-    if (static_components[radius_cells - 1].revision != path_map_revision)
-        label_static_components(radius_cells);
-    return static_components[radius_cells - 1].label[cell.x + cell.y * pathmap.width];
+    return static_labels(radius_cells, CM_PATHING_UNWALKABLE)[cell.x + cell.y * pathmap.width];
 }
 
 /* The walkable region a mover of this size at this point is in, 0 for none: two points of one region are joined by
@@ -1892,7 +1923,7 @@ static bool find_approach_point_to_footprint_for_radius(
              * Resources took the nearest inner-ring cell, which a row of Farms can seal into a pocket by the hall;
              * the workers walked in place at the end of a partial route and the hall's open faces were never used.
              * With no reachable cell at all the nearest one is kept, as before. */
-            reach = !from_region || static_components[radius_cells - 1].label[x + y * pathmap.width] == from_region;
+            reach = !from_region || static_components[0][radius_cells - 1].label[x + y * pathmap.width] == from_region;
             candidate = CM_GetDenormalizedMapPosition((x + 0.5f) / pathmap.width,
                                                        (y + 0.5f) / pathmap.height);
             dxw = candidate.x - from->x;
@@ -2120,6 +2151,7 @@ typedef struct {
     vec2_t from;
     int radius_cells;
     uint8_t flags;
+    uint32_t const *labels; // of static_labels
     uint32_t region; // restrict an uncapped walk to this cached component, zero for an unrestricted scan
 } standQuery_t;
 
@@ -2139,8 +2171,7 @@ static bool stand_cell_better(standQuery_t const *q, point2_t c, point2_t b) {
 static bool stand_cell_allowed(standQuery_t const *q, point2_t c) {
     if (!q->region)
         return is_pathable_node_original_for_radius_cells_flags(c.x, c.y, q->radius_cells, q->flags);
-    uint32_t const *labels = static_components[q->radius_cells - 1].label;
-    return is_valid_point(c.x, c.y) && labels[c.x + c.y * pathmap.width] == q->region;
+    return is_valid_point(c.x, c.y) && q->labels[c.x + c.y * pathmap.width] == q->region;
 }
 
 /* The static cell nearest the goal cell that the mover can stand on: rings out from the goal until
@@ -2186,12 +2217,11 @@ bool CM_ClosestReachablePointWithinForRadiusFlags(vec2_t const *from, vec2_t con
     n = CM_GetNormalizedMapPosition(target->x, target->y);
     q = MAKE(standQuery_t, .goal = { (int)floorf(n.x * pathmap.width), (int)floorf(n.y * pathmap.height) },
              .from = { start.x + 0.5f, start.y + 0.5f }, .radius_cells = footprint_cells(radius), .flags = blocked_flags);
-    /* Move already labelled the map to detect disconnected goals. Flooding it again for every walker also
-     * discarded the in-progress shared field. Only a price limit or a different pathing mask needs prices. */
-    int const slot = q.radius_cells - 1;
-    if (reach <= 0 && blocked_flags == CM_PATHING_UNWALKABLE && is_valid_point(q.goal.x, q.goal.y) &&
-        static_components[slot].revision == path_map_revision && static_components[slot].label)
-        q.region = static_components[slot].label[start.x + start.y * pathmap.width];
+    /* The labels answer for every unit of a group. Each used to flood its region again when a tree or a building had
+     * changed since they were made, when it flew or when its place in the group lay off the map: a third of a second on
+     * a console for twelve units, and the in-progress shared field was discarded. Only a price limit needs prices. */
+    if (reach <= 0 && (q.labels = static_labels(q.radius_cells, blocked_flags)))
+        q.region = q.labels[start.x + start.y * pathmap.width];
     if (q.region && nearest_stand_cell(&q, &best)) {
         *out = stand_endpoint(&q, best, target);
         return true;

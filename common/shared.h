@@ -326,6 +326,8 @@ enum {
     FLAG(RDF_NOCURSOR, 16),
     /* It fixed the camera to a unit (SetCameraTargetController): nothing the player does scrolls it. */
     FLAG(RDF_CAMERA_LOCKED, 17),
+    /* A scene of the story plays (local to the client): the sounds that are only for scenes are heard. */
+    FLAG(RDF_CINEMATIC, 18),
 };
 
 #define MAX_COMMANDS 12

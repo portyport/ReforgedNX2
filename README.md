@@ -23,9 +23,12 @@
 
 <table>
 <tr>
-<td align="center" width="33%"><a href="docs/images/settings-video.jpg"><img src="docs/images/settings-video.jpg" alt="Video settings"></a><br>Video settings</td>
-<td align="center" width="33%"><a href="docs/images/settings-quality-1.jpg"><img src="docs/images/settings-quality-1.jpg" alt="Image quality, page 1"></a><br>Image quality, page 1</td>
-<td align="center" width="33%"><a href="docs/images/settings-quality-2.jpg"><img src="docs/images/settings-quality-2.jpg" alt="Image quality, page 2"></a><br>Image quality, page 2</td>
+<td align="center" width="50%"><a href="docs/images/settings-video.jpg"><img src="docs/images/settings-video.jpg" alt="Video settings"></a><br>Video settings</td>
+<td align="center" width="50%"><a href="docs/images/settings-quality-1.jpg"><img src="docs/images/settings-quality-1.jpg" alt="Image quality, page 1"></a><br>Image quality, page 1</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/settings-quality-2.jpg"><img src="docs/images/settings-quality-2.jpg" alt="Image quality, page 2"></a><br>Image quality, page 2</td>
+<td align="center" width="50%"><a href="docs/images/settings-quality-3.jpg"><img src="docs/images/settings-quality-3.jpg" alt="Image quality, page 3"></a><br>Image quality, page 3</td>
 </tr>
 </table>
 
@@ -35,10 +38,11 @@ It is currently built for version **3.0.1.24371** of the game.
 
 * Reign of Chaos and The Frozen Throne in one app, with every campaign on one screen.
 * All three graphics modes from the current PC version: **Classic**, **Reforged** and **Definitive Edition**.
+* Five graphics presets, from 120 FPS to best looking, or set everything yourself.
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
-> **Status: beta.** You can play it, and it runs well. The biggest mission we've tried on the console settles at 60 FPS. Expect some bugs.
+> **Status: beta.** You can play it, and it runs well. Expect some bugs.
 
 ## You need to own the game
 
@@ -72,6 +76,20 @@ It is currently built for version **3.0.1.24371** of the game.
 
 The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs/SETUP.md)**.
 
+## Graphics presets
+
+Pick one under Options, Video. These numbers are from playing campaign missions on a Switch 2 in handheld, in Reforged graphics, once the map had started.
+
+| Preset | Frame limit | How it ran |
+|---|---|---|
+| **Speed** | 120 | 83 to 120 FPS. The 3D view drops to half size, so it looks softer |
+| **Performance** | 60 | 59 to 60 FPS |
+| **Balanced** | 60 | 55 to 60 FPS, a bit less in the biggest fights |
+| **Quality** | 60 | 30 to 54 FPS. The 3D view is always full size |
+| **Maximum** | 30 | A steady 30 FPS once a map is going, at full size or higher |
+
+If you change a setting yourself, the preset switches to **Custom**.
+
 ## Where it's at
 
 It's playable. All three graphics modes work, all nine campaigns are in, and so are skirmish, custom maps, cutscenes, saving and sound.
@@ -80,8 +98,8 @@ Most of the testing has been on PC. Only a few missions have been played on an a
 
 Still to do:
 
-* Get every map to a steady 60 FPS. The start of a big mission still dips and can hitch for a moment.
-* Raise the 3D resolution. It drops by itself to keep the frame rate up, so the picture isn't as sharp as it could be.
+* Make Quality run at 60 FPS too.
+* Smooth out the start of a mission. It stops for about half a second when the map first appears.
 * Fix up the computer players and some of the balance.
 * Finish a few settings in the options menu that don't fully work yet.
 * Lua maps only work with one human player for now.

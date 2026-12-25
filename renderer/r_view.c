@@ -1,6 +1,7 @@
 #include "r_local.h"
 #include "r_game.h"
 #include "r_post.h"
+#include "r_render_scale.h"
 #include "r_shader.h"
 #include <limits.h>
 
@@ -102,6 +103,8 @@ void R_ReleaseEntityCameraEvents(uintptr_t instance_id) {
     R_ReleaseGameEntityCameraEvents(instance_id);
 }
 
+static bool view_scaled; /* the view being drawn is one of R_BeginScaledView */
+
 /* r_lighting, r_water and what Enhanced lighting reads of the view in tr.viewDef, into tr.scene and the renderer's lit
  * programs (models copy it in MDLX_SetViewState). The eye is where every camera ray meets: the clip-space point
  * (0, 0, 1, 0) taken back through inverse(viewProjection), column 2 of the inverse; an orthographic view has no such
@@ -125,6 +128,8 @@ static void R_SetSceneLight(void) {
         .fogMask = R_FogMaskMode(tr.viewDef.rdflags),
         .fogBounds = edge ? R_FogBoundary() : (vec4_t){ 0 },
         .fogTexels = { (float)tr.viewDef.fow_width, (float)tr.viewDef.fow_height },
+        /* The level that suits the size the picture is shown in: what a small one leaves out no scaling brings back. */
+        .texelBias = view_scaled ? R_TexelBias(MIN(R_ViewPercent(), 100)) : 0.0f,
     };
     /* Set when the storage is mounted (FS_AddDataDirectory): the graphics the loaded files are for. */
     if (ri.CvarString && atoi(ri.CvarString("fs_graphics", "0"))) tr.scene.mode = LIGHTING_HD;
@@ -287,6 +292,7 @@ void R_RenderFrame(viewDef_t const *viewDef) {
     if (view.rdflags & RDF_FILL_SCISSOR) R_FillScissor(&view);
     R_ProfileStage(RP_SCALE);
     bool const portrait = R_BeginPortrait(&view), scaled = !portrait && R_BeginScaledView(&view);
+    view_scaled = scaled;
     R_ProfileStage(RP_WORLD);
     R_RenderFrameNative(&view);
     R_ProfileStage(RP_SCALE);

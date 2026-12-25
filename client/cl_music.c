@@ -6,7 +6,7 @@
  * optional FFmpeg decoding, seeking, fades and the generic music PCM stream.
  */
 #include "client.h"
-#include "common/audio_name.h"
+#include "cl_music_local.h"
 #include "sound/s_local.h"
 #if defined(BZ_MUSIC_MP3) && !defined(BZ_FFMPEG)
 #include "vendor/minimp3/minimp3.h"
@@ -23,7 +23,6 @@
 #include <libswresample/swresample.h>
 #endif
 
-#define CL_MUSIC_MAX_TRACKS 32
 #define CL_MUSIC_PLAYLIST_MAX 2048
 #define CL_MUSIC_AUDIO_TARGET_FRAMES 22050
 #define CL_MUSIC_DEFAULT_VOLUME 0.18 // linear gain; about -15 dB at the factory music-to-effects balance
@@ -44,14 +43,6 @@ typedef enum {
 } clMusicFade_t;
 
 typedef struct {
-    char paths[CL_MUSIC_MAX_TRACKS][MAX_PATHLEN];
-    uint32_t count;
-    bool random; /* randomizes only the initial track; progression is sequential */
-    uint32_t index;
-    uint32_t played_mask; /* explicit one-pass playlists; max 32 tracks */
-} clMusicPlaylist_t;
-
-typedef struct {
     char playlist[CL_MUSIC_PLAYLIST_MAX];
     bool random;
     int32_t index;
@@ -67,6 +58,8 @@ typedef struct {
     bool valid;
 } clMusicRestore_t;
 
+typedef enum { CL_MUSIC_READING, CL_MUSIC_OPENED, CL_MUSIC_REFUSED } clMusicOpening_t;
+
 typedef struct {
     clMapMusic_t map;
     clMusicPlaylist_t current;
@@ -80,6 +73,8 @@ typedef struct {
     bool paused;
     bool suspended;
     bool decoder_active;
+    clMusicRead_t *reading; /* the current track while its file is read; no decoder is active then */
+    uint32_t refused; /* tracks in a row that turned out to be no music */
     uint32_t fade_start_ticks;
     uint32_t fade_clock_ticks;
     uint32_t fade_duration_ms;
@@ -99,9 +94,7 @@ typedef struct {
     audioInfo_t file_info; /* the reader keeps writing here */
 #endif
 #ifdef BZ_FFMPEG
-    bool extracted;
-    PATHSTR source_path;
-    PATHSTR disk_path;
+    clMusicBytes_t bytes;
     AVFormatContext *format;
     AVCodecContext *codec;
     AVPacket *packet;
@@ -183,43 +176,9 @@ static int32_t CL_MusicCurrentPositionMS(void) {
     return (int32_t)(millis > 0x7fffffffu ? 0x7fffffffu : millis);
 }
 
-static void CL_MusicTrimPath(cstring_t start, size_t length, string_t out, size_t out_size) {
-    cstring_t end = start + length;
-
-    while (start < end && (*start == ' ' || *start == '\t' || *start == '\r' || *start == '\n')) start++;
-    while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) end--;
-    if (!out || !out_size) return;
-    snprintf(out, out_size, "%.*s", (int)MIN((size_t)(end - start), out_size - 1), start);
-}
-
-static uint32_t CL_MusicParsePlaylist(cstring_t value, clMusicPlaylist_t *playlist) {
-    cstring_t cursor;
-
-    if (!playlist) return 0;
-    memset(playlist, 0, sizeof(*playlist));
-    if (!value) return 0;
-
-    cursor = value;
-    while (*cursor && playlist->count < CL_MUSIC_MAX_TRACKS) {
-        cstring_t semi = strchr(cursor, ';');
-        cstring_t comma = strchr(cursor, ',');
-        cstring_t separator = NULL;
-        size_t length;
-
-        if (semi && comma) separator = semi < comma ? semi : comma;
-        else separator = semi ? semi : comma;
-        length = separator ? (size_t)(separator - cursor) : strlen(cursor);
-        CL_MusicTrimPath(cursor, length, playlist->paths[playlist->count],
-                         sizeof(playlist->paths[playlist->count]));
-        if (playlist->paths[playlist->count][0]) playlist->count++;
-        if (!separator) break;
-        cursor = separator + 1;
-    }
-    return playlist->count;
-}
-
 #ifdef BZ_FFMPEG
 static void CL_MusicCloseDecoder(void) {
+    CL_MusicLeaveRead(&cl_music.reading);
     S_StreamStop(S_STREAM_MUSIC);
     swr_free(&cl_music.swr);
     av_freep(&cl_music.audio_buffer);
@@ -228,35 +187,12 @@ static void CL_MusicCloseDecoder(void) {
     av_packet_free(&cl_music.packet);
     avcodec_free_context(&cl_music.codec);
     avformat_close_input(&cl_music.format);
-    if (cl_music.extracted && cl_music.disk_path[0]) remove(cl_music.disk_path);
-    cl_music.extracted = false;
-    cl_music.disk_path[0] = '\0';
-    cl_music.source_path[0] = '\0';
+    CL_MusicFreeBytes(&cl_music.bytes);
     cl_music.audio_stream = -1;
     cl_music.demux_eof = false;
     cl_music.decoder_flushed = false;
     cl_music.decoder_eof = false;
     cl_music.decoder_active = false;
-}
-
-static bool CL_MusicResolveDiskCandidate(cstring_t path) {
-    if (FS_ResolveLoosePath(path, cl_music.disk_path, sizeof(cl_music.disk_path))) return true;
-
-    FS_UserPath("oww-music.tmp", cl_music.disk_path, sizeof(cl_music.disk_path));
-    remove(cl_music.disk_path);
-    if (!FS_ExtractFile(path, cl_music.disk_path)) {
-        cl_music.disk_path[0] = '\0';
-        return false;
-    }
-    cl_music.extracted = true;
-    return true;
-}
-
-static bool CL_MusicResolveDiskPath(cstring_t path) {
-    char other[512];
-    bool found = CL_MusicResolveDiskCandidate(path);
-    for (uint32_t i = 0; !found && Audio_OtherName(path, i, other, sizeof(other)); i++) found = CL_MusicResolveDiskCandidate(other);
-    return found;
 }
 
 static bool CL_MusicOpenCodec(void) {
@@ -423,17 +359,13 @@ static bool CL_MusicSeekDecoder(int32_t millisecs) {
     return true;
 }
 
-static bool CL_MusicOpenTrack(cstring_t path, int32_t start_ms) {
-    if (!path || !*path) return false;
+/* The bytes are the stream's from here on, also when it does not open. */
+static bool CL_MusicOpenTrack(cstring_t path, uint8_t *data, uint32_t size, int32_t start_ms) {
     CL_MusicCloseDecoder();
-    snprintf(cl_music.source_path, sizeof(cl_music.source_path), "%s", path);
-    cl_music.audio_stream = -1;
-    if (!CL_MusicResolveDiskPath(path)) { CL_MusicCloseDecoder(); return false; }
-
+    cl_music.bytes = (clMusicBytes_t){ .data = data, .size = data ? size : 0 };
     av_log_set_level(AV_LOG_ERROR);
-    if (avformat_open_input(&cl_music.format, cl_music.disk_path, NULL, NULL) < 0 ||
-        avformat_find_stream_info(cl_music.format, NULL) < 0 ||
-        !CL_MusicOpenCodec()) {
+    if (!data || !CL_MusicOpenFormat(&cl_music.bytes, &cl_music.format) || !CL_MusicOpenCodec()) {
+        fprintf(stderr, "Music: %s: %s\n", path, data ? "no audio in it" : "cannot be read");
         CL_MusicCloseDecoder();
         return false;
     }
@@ -457,6 +389,7 @@ static bool CL_MusicOpenTrack(cstring_t path, int32_t start_ms) {
 #elif defined(BZ_MUSIC_MP3)
 /* Keep only compressed source bytes and one decoded frame; PCM stays in the mixer ring. */
 static void CL_MusicCloseDecoder(void) {
+    CL_MusicLeaveRead(&cl_music.reading);
     S_StreamStop(S_STREAM_MUSIC);
     S_AudioClose(cl_music.file);
     cl_music.file = NULL;
@@ -525,10 +458,11 @@ static bool CL_MusicSeekDecoder(int32_t millisecs) {
     return true;
 }
 
-static bool CL_MusicOpenTrack(cstring_t path, int32_t start_ms) {
+/* The bytes are the stream's from here on, also when it does not open. */
+static bool CL_MusicOpenTrack(cstring_t path, uint8_t *data, uint32_t size, int32_t start_ms) {
     CL_MusicCloseDecoder();
-    if (!path || !*path) return false;
-    cl_music.mp3_data = S_ReadAudioFile(path, &cl_music.mp3_size);
+    cl_music.mp3_data = data;
+    cl_music.mp3_size = data ? size : 0;
     if (!cl_music.mp3_data || cl_music.mp3_size < 4 || cl_music.mp3_size > INT_MAX) {
         CL_MusicCloseDecoder();
         return false;
@@ -555,12 +489,38 @@ static bool CL_MusicOpenTrack(cstring_t path, int32_t start_ms) {
 }
 #else
 static void CL_MusicCloseDecoder(void) {
+    CL_MusicLeaveRead(&cl_music.reading);
     S_StreamStop(S_STREAM_MUSIC);
     cl_music.decoder_active = false;
 }
 static bool CL_MusicSeekDecoder(int32_t millisecs) { (void)millisecs; return false; }
-static bool CL_MusicOpenTrack(cstring_t path, int32_t start_ms) { (void)path; (void)start_ms; return false; }
 static bool CL_MusicPumpDecoder(void) { return true; }
+#endif
+
+#if defined(BZ_FFMPEG) || defined(BZ_MUSIC_MP3)
+/* Asks for a track. False when there is no such file; what else is wrong with it shows once it is read. */
+static bool CL_MusicAskTrack(cstring_t path, int32_t start_ms) {
+    CL_MusicCloseDecoder();
+    if (!(cl_music.reading = CL_MusicStartRead(path, MAX(0, start_ms)))) return false;
+    cl_music.position_base_ms = cl_music.reading->start_ms;
+    return true;
+}
+
+/* Starts the track that was asked for once its bytes are there. */
+static clMusicOpening_t CL_MusicTakeRead(bool wait) {
+    clMusicRead_t *const read = cl_music.reading;
+    bool opened;
+    if (!read) return CL_MUSIC_REFUSED;
+    if (!wait && !SDL_AtomicGet(&read->done)) return CL_MUSIC_READING;
+    if (read->thread) SDL_WaitThread(read->thread, NULL);
+    cl_music.reading = NULL;
+    opened = CL_MusicOpenTrack(read->path, read->data, read->size, read->start_ms);
+    free(read);
+    return opened ? CL_MUSIC_OPENED : CL_MUSIC_REFUSED;
+}
+#else
+static bool CL_MusicAskTrack(cstring_t path, int32_t start_ms) { (void)path; (void)start_ms; return false; }
+static clMusicOpening_t CL_MusicTakeRead(bool wait) { (void)wait; return CL_MUSIC_REFUSED; }
 #endif
 
 static uint32_t CL_MusicInitialIndex(clMusicPlaylist_t const *playlist) {
@@ -578,7 +538,7 @@ static bool CL_MusicStartAvailableTrack(uint32_t preferred, int32_t start_ms, bo
         uint32_t bit = 1u << index;
 
         if (skip_played && (cl_music.current.played_mask & bit)) continue;
-        if (CL_MusicOpenTrack(cl_music.current.paths[index], attempt == 0 ? start_ms : 0)) {
+        if (CL_MusicAskTrack(cl_music.current.paths[index], attempt == 0 ? start_ms : 0)) {
             cl_music.current.index = index;
             cl_music.current.played_mask |= bit;
             cl_music.current.random = false;
@@ -596,6 +556,7 @@ static bool CL_MusicStartPlaylist(cstring_t value, bool random, int32_t index, c
     uint32_t initial;
 
     CL_MusicCloseDecoder();
+    cl_music.refused = 0;
     cl_music.source = source;
     cl_music.current_session_id = session_id;
     cl_music.paused = false;
@@ -774,6 +735,7 @@ void CL_MusicReset(void) {
     int32_t music_volume = cl_music.music_volume;
     int32_t thematic_volume = cl_music.thematic_volume;
     CL_MusicCloseDecoder();
+    CL_MusicEndReads(true);
     memset(&cl_music, 0, sizeof(cl_music));
     cl_music.music_volume = music_volume;
     cl_music.thematic_volume = thematic_volume;
@@ -784,6 +746,7 @@ void CL_MusicReset(void) {
 
 void CL_MusicShutdown(void) {
     CL_MusicCloseDecoder();
+    CL_MusicEndReads(true);
     memset(&cl_music, 0, sizeof(cl_music));
 }
 
@@ -909,7 +872,7 @@ void CL_MusicStop(bool fade_out) {
 }
 
 void CL_MusicResume(void) {
-    if (cl_music.source == CL_MUSIC_SOURCE_NONE || !cl_music.decoder_active) return;
+    if (cl_music.source == CL_MUSIC_SOURCE_NONE || (!cl_music.decoder_active && !cl_music.reading)) return;
     cl_music.fade = CL_MUSIC_FADE_NONE;
     cl_music.fade_duration_ms = 0;
     cl_music.paused = false;
@@ -941,14 +904,19 @@ void CL_MusicSetThematicVolume(int32_t volume) {
     if (cl_music.source == CL_MUSIC_SOURCE_THEMATIC) CL_MusicApplyVolume();
 }
 
+static void CL_MusicSetPlace(int32_t millisecs) {
+    if (cl_music.reading) cl_music.position_base_ms = cl_music.reading->start_ms = millisecs;
+    else CL_MusicSeekDecoder(millisecs);
+}
+
 void CL_MusicSetPosition(int32_t millisecs) {
     if (cl_music.source == CL_MUSIC_SOURCE_NONE) return;
-    CL_MusicSeekDecoder(MAX(0, millisecs));
+    CL_MusicSetPlace(MAX(0, millisecs));
 }
 
 void CL_MusicSetThematicPosition(int32_t millisecs) {
     if (cl_music.source != CL_MUSIC_SOURCE_THEMATIC) return;
-    CL_MusicSeekDecoder(MAX(0, millisecs));
+    CL_MusicSetPlace(MAX(0, millisecs));
 }
 
 bool CL_MusicIsSuspended(void) { return cl_music.suspended; }
@@ -967,10 +935,29 @@ void CL_MusicResumeFromSuspend(void) {
     S_StreamSetPaused(S_STREAM_MUSIC, CL_MusicShouldPause());
 }
 
+/* A file that is there and holds no music counts as one that ended, until every track of the list was one. */
+static void CL_MusicRefuseTrack(void) {
+    if (++cl_music.refused < cl_music.current.count || cl_music.source == CL_MUSIC_SOURCE_EXPLICIT ||
+        cl_music.source == CL_MUSIC_SOURCE_THEMATIC) {
+        CL_MusicAdvancePlaylist();
+        return;
+    }
+    memset(&cl_music.current, 0, sizeof(cl_music.current));
+    cl_music.source = CL_MUSIC_SOURCE_NONE;
+    cl_music.current_session_id = 0;
+}
+
 void CL_MusicUpdate(void) {
     bool paused;
 
+    CL_MusicEndReads(false);
     if (cl_music.source == CL_MUSIC_SOURCE_NONE) return;
+    if (cl_music.reading) {
+        clMusicOpening_t const opening = CL_MusicTakeRead(false);
+        if (opening == CL_MUSIC_REFUSED) CL_MusicRefuseTrack();
+        else if (opening == CL_MUSIC_OPENED) cl_music.refused = 0;
+        return;
+    }
     paused = CL_MusicShouldPause();
     if (paused) CL_MusicFreezeFade();
     else cl_music.fade_clock_ticks = SDL_GetTicks();

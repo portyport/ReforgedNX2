@@ -4489,6 +4489,10 @@ bool S_MovePlayerGroupOrder(edict_t *clent, vec2_t const *location, cstring_t or
     }
     route_waypoint = num_units > 1 && !queued && strcmp(order, "attack") ? Waypoint_add(location) : NULL;
 
+    /* All spots before the first order, so that the searches share one map with the units on it and their answers
+     * (sv_routing_nearby.h). Each of a unit's hundreds of candidates had a map of its own: a click deep in a wood
+     * stopped the game for 1.5 s on a PC. An order may start triggers, which may move units; hence not within. */
+    CM_BeginPathingBatch();
     FOR_LOOP(i, num_units) {
         edict_t *ent = units[i];
         vec2_t preferred = move_formation_slot(&form, units, i);
@@ -4513,9 +4517,12 @@ bool S_MovePlayerGroupOrder(edict_t *clent, vec2_t const *location, cstring_t or
             CM_ClosestPathablePointForRadiusFlags(location, ent->collision, M_UnitStaticPathingFlags(ent), &target);
         }
         reserved[i] = (moveSlot_t){ target, ent->collision };
+    }
+    CM_EndPathingBatch();
+    FOR_LOOP(i, num_units) {
         /* Queued units may reach this leg at different times, so retain the
          * resolved per-unit slot and speed in the unit's own FIFO. */
-        issued |= unit_issue_point_order(ent, order, &MAKE(pointOrderParams_t, .point = &target, .queue = queued,
+        issued |= unit_issue_point_order(units[i], order, &MAKE(pointOrderParams_t, .point = &reserved[i].point, .queue = queued,
             .issuer_player = clent->client->ps.number, .group_speed = group_speed, .group_move_id = group_id,
             .group_goal = location, .shared_route = route_waypoint));
     }
@@ -4572,6 +4579,7 @@ bool S_MoveScriptGroupOrder(edict_t *const *group, uint32_t count, uint32_t orde
     speed = move_group_speed(units, n);
     group_id = ++level.next_group_move_id;
     if (!group_id) group_id = ++level.next_group_move_id;
+    CM_BeginPathingBatch(); /* as in S_MovePlayerGroupOrder */
     FOR_LOOP(i, n) {
         vec2_t const preferred = move_formation_slot(&form, units, i);
         uint8_t const flags = M_UnitStaticPathingFlags(units[i]);
@@ -4582,7 +4590,10 @@ bool S_MoveScriptGroupOrder(edict_t *const *group, uint32_t count, uint32_t orde
             CM_ClosestPathablePointForRadiusFlags(point, units[i]->collision, flags, &target);
         }
         reserved[i] = (moveSlot_t){ target, units[i]->collision };
-        any |= unit_issue_point_order(units[i], name, &MAKE(pointOrderParams_t, .point = &target, .issuer_player = units[i]->s.player,
+    }
+    CM_EndPathingBatch();
+    FOR_LOOP(i, n) {
+        any |= unit_issue_point_order(units[i], name, &MAKE(pointOrderParams_t, .point = &reserved[i].point, .issuer_player = units[i]->s.player,
             .group_speed = speed, .group_move_id = group_id, .group_goal = point, .movement_event_id = captains ? order : 0)) && !captains;
     }
     return any;

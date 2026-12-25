@@ -2,6 +2,7 @@
 #include "cl_clock.h"
 
 #define MAX_MISSILES 64
+#define CONFIRMATION_ROUNDS 2 // times the arrows of an order run to its point
 #define MAX_FLOATING_TEXTS 128     /* entries; fits 100 WC3 tags plus transient labels without dropping script text */
 #define MAX_ENTITY_INDICATORS 32     /* entries; repeated calls for one entity reuse its slot */
 #define ENTITY_INDICATOR_LOOKUP_SIZE 64 /* power-of-two, at most half filled */
@@ -337,19 +338,31 @@ static renderEntity_t CL_BuildConfirmationEntity(moveConfirmation_t const *mc, m
     ent.ground_offset = 8.0f;
     ent.origin.z = MAX(terrain_z, mc->origin.z) + ent.ground_offset;
     ent.scale = 1;
-    ent.frame = CL_AgeAt(cl.time, mc->timespamp);
-    ent.oldframe = ent.frame;
     ent.model = model;
     ent.tint = mc->tint;
     ent.flags |= RF_GROUND_CONFORM | RF_NO_FOGOFWAR | RF_NO_SHADOW | RF_NO_LIGHTING;
     return ent;
 }
 
+/* The arrows run to the point CONFIRMATION_ROUNDS times and are gone. Past the end of its animation a model stands in the
+ * pose it was made in: kept for a second, the arrows of 567 ms jumped back out and stood there for the rest. */
+static bool CL_ConfirmationPlace(uint32_t age, uint32_t length, float *place) {
+    if (!length || age >= length * CONFIRMATION_ROUNDS) return false;
+    *place = (float)(age % length) / (float)length;
+    return true;
+}
+
 static void CL_AddConfirmationObject(moveConfirmation_t const *mc) {
     renderEntity_t ent;
+    uint32_t length;
+    float place;
+    char anim[32];
     if (!cl.moveConfirmation) return; /* An empty server media slot disables the marker. */
+    if (!re.GetModelAnimationDuration(cl.moveConfirmation, "#0", &length)) return;
+    if (!CL_ConfirmationPlace(CL_AgeAt(cl.time, mc->timespamp), length, &place)) return;
     ent = CL_BuildConfirmationEntity(mc, cl.moveConfirmation);
-    V_AddEntity(&ent);
+    snprintf(anim, sizeof(anim), "#0@%.4f", place);
+    if (re.SetEntityAnimFrame(cl.moveConfirmation, anim, &ent)) V_AddEntity(&ent);
 }
 
 void CL_AddMissile(missile_t const *missile) {
@@ -371,9 +384,7 @@ void CL_AddMissile(missile_t const *missile) {
 
 void CL_AddConfirmations(void) {
     FOR_LOOP(i, MAX_CONFIRMATION_OBJECTS) {
-        if (CL_AgeAt(cl.time, cl_confs[i].timespamp) > 1000)
-            continue;
-        CL_AddConfirmationObject(cl_confs+i);
+        if (cl_confs[i].tint.a) CL_AddConfirmationObject(cl_confs+i);
     }
 }
 
@@ -495,8 +506,6 @@ TEST(client_tent, confirmation_carries_walkable_ground_conform_contract) {
     T_FEQ(ent.ground_offset, 8.0f, 0.001f);
     T_FEQ(ent.origin.x, confirmation.origin.x, 0.001f);
     T_FEQ(ent.origin.y, confirmation.origin.y, 0.001f);
-    T_EQ(ent.frame, 150);
-    T_EQ(ent.oldframe, 150);
 
     moveConfirmation_t const elevated = {
         .origin = { 128.0f, 256.0f, 180.0f },
@@ -507,6 +516,16 @@ TEST(client_tent, confirmation_carries_walkable_ground_conform_contract) {
     T_FEQ(ent.origin.z, 188.0f, 0.001f);
 
     cl.time = old_time;
+}
+
+TEST(client_tent, the_arrows_of_an_order_run_twice_and_are_gone) {
+    float first, second;
+    T_ASSERT(CL_ConfirmationPlace(300, 567, &first) && CL_ConfirmationPlace(867, 567, &second));
+    T_FEQ(first, 300.0f / 567.0f, 0.001f); T_FEQ(second, first, 0.001f);
+    T_ASSERT(CL_ConfirmationPlace(566, 567, &first) && CL_ConfirmationPlace(1133, 567, &second));
+    T_ASSERT(first < 1.0f && second < 1.0f); /* never at the end, where the model has no pose */
+    T_ASSERT(!CL_ConfirmationPlace(1134, 567, &first));
+    T_ASSERT(!CL_ConfirmationPlace(0, 0, &first));
 }
 
 static terrainDeform_t test_deform;

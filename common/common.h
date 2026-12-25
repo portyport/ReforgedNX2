@@ -256,6 +256,11 @@ bool Sys_OpenFolder(cstring_t path);
 /* stderr gets a buffer on Windows and is flushed by a timer, exit, a crash and abort (common/sys_log.c); main calls it
  * once, before anything is written there. */
 void Sys_LogBuffer(void);
+double Sys_ThreadMs(void); /* the processor time the calling thread has had, below 0 where the system does not say */
+/* Work of the calling thread that should be short begins and ends. On the console a watcher looks where the thread is
+ * when it takes long; `tell` puts what it saw in the log. */
+void Sys_WatchBegin(void);
+void Sys_WatchEnd(bool tell);
 #ifdef __EMSCRIPTEN__
 void Sys_UpdateLoadingPresentation(bool active, float progress, bool loading_screen_submitted);
 #else
@@ -390,7 +395,7 @@ void CL_FrameRender(uint32_t msec);
 void CL_CountLogic(double ms); /* what one frame of the local server took on its thread, for the frame rate's lines */
 void CL_Stage(char const *name, uint32_t message); /* the client begins a job; NULL: none */
 void CL_StagesDone(void); /* a pass of the main loop ends: its jobs are those of the frame the next one is told of */
-uint32_t FS_TakeReads(char last[96]); /* files this thread read since the last call */
+uint32_t FS_TakeReads(char last[96], double *ms); /* files this thread read since the last call, and how long that took (or NULL) */
 void CL_SendCameraPreference(void);
 void CL_SendUserText(void);
 void CL_SendUserinfo(bool begin);
@@ -446,6 +451,9 @@ void Com_ServerWorkerShutdown(void);
 void Com_ServerWorkerJoin(void); /* wait for a running server-thread frame; no-op on the server thread */
 void Com_ProfileFrame(bool enabled, bool async_server, double worker_ms, uint64_t start, uint64_t wait_end, uint64_t online_end, uint64_t prepare_end,
                       uint64_t server_end, uint64_t client_end); /* main_profile.c */
+/* The frame limit that is of use on a screen that shows `refresh` pictures a second; 0: not known. */
+static inline int Com_ShownRate(int limit, int refresh) { return refresh > 0 && limit > refresh ? refresh : limit; }
+double Com_LimiterWaited(void); /* milliseconds this thread slept for com_maxfps since the last call */
 double Com_ServerWorkerWaited(void); /* milliseconds this thread waited for one since the last call */
 bool Com_ServerWorkerBusy(void); /* a server-thread frame is running and must not be raced from this thread */
 void SV_Shutdown(void);

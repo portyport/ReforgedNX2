@@ -23,7 +23,7 @@ extern uint32_t options_skip;
 
 /* options_controls.c */
 void OptionsMenu_InitControls(OptionsMenu_t const *menu);
-void OptionsMenu_RefreshControls(void);
+void OptionsMenu_RefreshControls(OptionsMenu_t const *menu);
 void OptionsMenu_KeepSettings(void);
 void OptionsMenu_PutBackSettings(void);
 void OptionsMenu_SetKept(optionsControlId_t id, cstring_t value);

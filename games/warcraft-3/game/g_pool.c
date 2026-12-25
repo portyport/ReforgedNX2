@@ -134,6 +134,15 @@ bool G_AnyComponent(componentId_t id) {
     return false;
 }
 
+/* Whether some unit's cargo lists this one. Reads the few cargo records, not every edict of the map. */
+bool G_IsInSomeCargo(edict_t const *unit) {
+    for (uint32_t i = 1; i < cargo_used; i++) {
+        cargo_slot_t const *slot = &cargo_chunks[i / POOL_CHUNK][i % POOL_CHUNK];
+        if (slot->live) FOR_LOOP(k, slot->data.count) if (slot->data.units[k] == unit) return true;
+    }
+    return false;
+}
+
 void *G_AllocDetachedComponent(componentId_t id) {
     return ComponentAlloc(id);
 }

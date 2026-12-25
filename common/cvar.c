@@ -798,6 +798,7 @@ void Cvar_Init(void) {
     Cvar_GetD("com_cmdfile",      "",                  0,            "run this file's lines as console commands once, then delete it (scripted control)");
     Cvar_GetD("com_profile",      "0",                 0,            "log one-second client/server stage timings and gameplay FPS samples; 2 adds one [SV_TICK] line per server tick");
     Cvar_GetD("com_server_worker",BZ_SERVER_THREAD_DEFAULT, CVAR_ARCHIVE, "run the local server on its own thread while the client draws; 0=one thread");
+    Cvar_GetD("com_fixed_msec",   "0",                 0,            "milliseconds each frame counts as, however long it took, so that two runs show the same frames; 0=the clock");
     Cvar_GetD("com_fast_forward", "0",                 0,            "run one fixed server tick per main-loop frame");
     Cvar_GetD("scr_fps_log",      "0",                 CVAR_ARCHIVE,
               "seconds between lines in the log with the frame rate and the slowest frame of a game; 0=none");
@@ -817,12 +818,7 @@ void Cvar_Init(void) {
     Cvar_GetD("r_unit_shadows",   "1",                 CVAR_ARCHIVE | CVAR_UI,
               "shadows: 0=off, 1=classic (shadow textures and baked terrain shadows), 2=real-time shadow map, 3=a coarser one, 4=a finer one");
     Cvar_GetD("r_gpu_test",       "0",                 0,            "Extra work for the graphics chip in every frame, to measure it: 1=arithmetic, 2=copies of a picture; 0=off");
-#ifdef __SWITCH__ /* the owner saw odd trees in the first build that had it; no PC shows a difference (docs/nx/status.md) */
-#define BZ_EARLY_DEPTH_DEFAULT "0"
-#else
-#define BZ_EARLY_DEPTH_DEFAULT "1"
-#endif
-    Cvar_GetD("r_early_depth",    BZ_EARLY_DEPTH_DEFAULT, 0,         "Reforged graphics: draw the depth of solid models before the ground; 0=off (for comparisons)");
+    Cvar_GetD("r_early_depth",    "1",                 0,            "Reforged graphics: draw the depth of solid models before the ground; 0=off (for comparisons)");
     Cvar_GetD("r_lighting",       "0",                 CVAR_ARCHIVE | CVAR_UI,
               "lighting: 0=classic (per-vertex, clipped, linear fog), 1=enhanced (per-pixel HDR, filmic tone curve, aerial fog)");
     Cvar_GetD("r_water",          "0",                 CVAR_ARCHIVE | CVAR_UI,
@@ -831,6 +827,7 @@ void Cvar_Init(void) {
               "anisotropic texture filtering: 1=off, 2, 4, 8 or 16 (up to the driver's maximum)");
     Cvar_GetD("r_async_load",     "1",                 0,
               "decode newly referenced models and textures on background worker threads");
+    Cvar_GetD("vid_refresh", "0", 0, "pictures a second the screen shows, where the system says: no more are drawn; 0=not known");
     Cvar_GetD("r_vsync",          "0",                 CVAR_ARCHIVE | CVAR_UI, "vertical sync: 0=off (use for perf testing), 1=on");
     Cvar_GetD("r_cursor",         "0",                 CVAR_ARCHIVE, "cursor: 0=native SDL, 1=game-authored");
     Cvar_GetD("r_stats",          "0",                 0,            "print per-frame draw/world stats to console each second");
@@ -843,10 +840,15 @@ void Cvar_Init(void) {
     Cvar_GetD("r_norefresh",      "0",                 0,            "skip all screen rendering while client/server processing continues");
     Cvar_GetD("r_entities",       "1",                 0,            "render game entities (units, buildings, etc.)");
     Cvar_GetD("r_fogofwar",       "1",                 0,            "render fog-of-war overlay");
+    Cvar_GetD("r_preset",         "0",                 CVAR_ARCHIVE | CVAR_UI,
+              "graphics settings set together: 0=your own, 1=speed, 2=performance, 3=balanced, 4=quality, 5=maximum");
+    Cvar_GetD("r_preset_own",     "",                  CVAR_ARCHIVE, "your own graphics settings, for when r_preset is 0 again");
     Cvar_GetD("r_render_scale",   "100",               CVAR_ARCHIVE | CVAR_UI,
               "3D render scale, 50 to 200 percent; UI remains at native resolution");
     Cvar_GetD("r_auto_scale",     "0",                 CVAR_ARCHIVE | CVAR_UI,
-              "1=draw the 3D view below r_render_scale while the graphics chip needs longer than a 60th of a second (Vulkan)");
+              "1=draw the 3D view below r_render_scale while the graphics chip is too slow for com_maxfps, 60 without one (Vulkan)");
+    Cvar_GetD("r_auto_scale_least", "0",              CVAR_ARCHIVE,
+              "the least r_auto_scale goes down to, in percent; 0=60, or 50 above 60 frames a second");
     Cvar_GetD("r_upscale",        "0",                 CVAR_ARCHIVE | CVAR_UI,
               "how a reduced r_render_scale reaches the screen: 0=bilinear, 1=AMD FSR 1 (EASU)");
     Cvar_GetD("r_sharpen",        "0",                 CVAR_ARCHIVE | CVAR_UI,

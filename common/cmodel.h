@@ -169,6 +169,7 @@ float CM_SquareGapToPathingFootprint(struct edict_s const *target, vec2_t const 
 box2_t CM_GetWorldBounds(void);
 
 void CM_BakeStaticObstacles(void);
+void CM_AddStaticObstacle(struct edict_s const *);
 void CM_BakeTerrainCell(int32_t cell); /* the same after a change of one terrain cell alone */
 void CM_InvalidatePathCache(void);
 void CM_SetupPathMap(uint32_t width, uint32_t height, uint8_t const *cells);

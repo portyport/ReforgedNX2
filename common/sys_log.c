@@ -49,3 +49,16 @@ void Sys_LogBuffer(void) {
     sys_log_next = SetUnhandledExceptionFilter(Sys_LogCrash);
 #endif
 }
+
+#ifndef __SWITCH__ /* port/switch2/src/nx_thread.c asks the system */
+#include <time.h>
+double Sys_ThreadMs(void) {
+#if defined(CLOCK_THREAD_CPUTIME_ID) && !defined(_WIN32)
+    struct timespec now;
+    if (!clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now)) return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1e6;
+#endif
+    return -1.0;
+}
+void Sys_WatchBegin(void) {}
+void Sys_WatchEnd(bool tell) { (void)tell; }
+#endif

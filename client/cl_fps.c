@@ -14,6 +14,16 @@ typedef struct {
     uint32_t elapsed, frames, slowest;
 } fpsSample_t;
 
+/* What the log's line adds up. A late frame took a quarter longer than the frame limit gives it. */
+typedef struct {
+    uint64_t draws;
+    double gpu, wait, idle;
+    uint32_t slow; /* lines of slow frames */
+    uint32_t late;
+    double late_gpu, late_work;
+    double part[FRAME_PARTS], part_gpu[FRAME_PARTS];
+} fpsSums_t;
+
 /* DrawString takes pixels, DrawFill takes scene units. Keep the text legible over light terrain, and on the small
  * screen of a handheld with as many pixels as a monitor. */
 static void SCR_DrawFPSLines(char const lines[][96], int count) {
@@ -62,7 +72,7 @@ void CL_Stage(char const *name, uint32_t message) {
 
 void CL_StagesDone(void) {
     stage.now.logic_ms = Com_ServerWorkerWaited();
-    stage.now.reads = FS_TakeReads(stage.now.read);
+    stage.now.reads = FS_TakeReads(stage.now.read, NULL);
     stage.last = stage.now;
     stage.now = (fpsPass_t){0};
 }
@@ -93,30 +103,35 @@ static void SCR_LogSlow(uint32_t msec, frameStats_t const *stats) {
  * chip, the drawing thread without its waits, and the logic is near the frame's time holds the game back. */
 static void SCR_LogFPS(uint32_t msec) {
     static fpsSample_t sample;
-    static uint64_t draws;
-    static double gpu, wait, part[FRAME_PARTS], part_gpu[FRAME_PARTS];
-    static uint32_t slow; /* lines of slow frames since the last of all */
+    static fpsSums_t sums;
+    double const idle = Com_LimiterWaited();
+    int const limit = Com_ShownRate(Cvar_Integer("com_maxfps", 0), Cvar_Integer("vid_refresh", 0));
     uint32_t const every = (uint32_t)MAX(Cvar_Integer("scr_fps_log", 0), 0) * 1000;
     if (!every || cls.state != ca_active) {
-        sample = (fpsSample_t){0}, draws = 0, gpu = wait = 0, slow = 0;
-        memset(part, 0, sizeof(part)), memset(part_gpu, 0, sizeof(part_gpu));
+        sample = (fpsSample_t){0}, sums = (fpsSums_t){0};
         return;
     }
     sample.frames++, sample.elapsed += msec, sample.slowest = MAX(sample.slowest, msec);
     frameStats_t const stats = re.GetFrameStats();
-    draws += stats.draws, gpu += stats.gpu_ms, wait += stats.wait_ms;
-    for (uint32_t i = 0; i < stats.num_parts; i++) part[i] += stats.part_ms[i], part_gpu[i] += stats.part_gpu_ms[i];
-    if (msec >= FPS_SLOW_MS && msec * (sample.frames - 1) > 2 * (sample.elapsed - msec) && slow++ < FPS_SLOW_LINES) SCR_LogSlow(msec, &stats);
+    sums.draws += stats.draws, sums.gpu += stats.gpu_ms, sums.wait += stats.wait_ms, sums.idle += idle;
+    for (uint32_t i = 0; i < stats.num_parts; i++) sums.part[i] += stats.part_ms[i], sums.part_gpu[i] += stats.part_gpu_ms[i];
+    if (limit > 0 && msec * limit > 1250 && msec > 1000u / limit + 1)
+        sums.late++, sums.late_gpu += stats.gpu_ms, sums.late_work += msec - stats.wait_ms - idle;
+    if (msec >= FPS_SLOW_MS && msec * (sample.frames - 1) > 2 * (sample.elapsed - msec) && sums.slow++ < FPS_SLOW_LINES) SCR_LogSlow(msec, &stats);
     if (sample.elapsed < every) return;
     fprintf(stderr, "[fps] %.1f a second over %.0f s, slowest frame %u ms, %.0f draw calls, graphics chip %.1f ms, 3D at %d%%, "
-            "drawing thread %.1f ms and %.1f ms of waiting, logic %.1f ms, longest %.1f ms\n",
+            "drawing thread %.1f ms, %.1f ms of waiting and %.1f ms to spare, logic %.1f ms, longest %.1f ms",
             1000.0 * sample.frames / sample.elapsed, sample.elapsed / 1000.0, (unsigned)sample.slowest,
-            (double)draws / sample.frames, gpu / sample.frames, stats.scale,
-            (sample.elapsed - wait) / sample.frames, wait / sample.frames, logic.count ? logic.sum / logic.count : 0, logic.longest);
-    if (gpu > 0) SCR_LogParts("chip", part_gpu, &stats, sample.frames);
-    if (stats.num_parts) SCR_LogParts("drawing thread, waits included", part, &stats, sample.frames);
-    sample = (fpsSample_t){0}, draws = 0, gpu = wait = 0, slow = 0;
-    memset(part, 0, sizeof(part)), memset(part_gpu, 0, sizeof(part_gpu));
+            (double)sums.draws / sample.frames, sums.gpu / sample.frames, stats.scale,
+            (sample.elapsed - sums.wait - sums.idle) / sample.frames, sums.wait / sample.frames, sums.idle / sample.frames,
+            logic.count ? logic.sum / logic.count : 0, logic.longest);
+    if (sums.late)
+        fprintf(stderr, "; %u late, with %.1f ms of the chip and %.1f of the drawing thread", (unsigned)sums.late,
+                sums.late_gpu / sums.late, sums.late_work / sums.late);
+    fputc('\n', stderr);
+    if (sums.gpu > 0) SCR_LogParts("chip", sums.part_gpu, &stats, sample.frames);
+    if (stats.num_parts) SCR_LogParts("drawing thread, waits included", sums.part, &stats, sample.frames);
+    sample = (fpsSample_t){0}, sums = (fpsSums_t){0};
     logic.sum = logic.longest = 0, logic.count = 0;
 }
 

@@ -30,7 +30,7 @@ static void ShowProblem(char const *text, char const *detail) {
 
 /* The settings a console starts with. They are the player's from then on, so they are written once: to a new file, or
  * after the lines of one from a build whose defaults were others (nx_defaults, which the game saves with the rest). */
-#define NX_DEFAULTS "seta nx_defaults \"6\"\nseta scr_showfps \"2\"\nseta scr_fps_log \"5\""
+#define NX_DEFAULTS "seta nx_defaults \"7\"\nseta scr_showfps \"2\"\nseta scr_fps_log \"5\""
 
 static bool FileHas(char const *path, char const *text) {
     char line[512];
@@ -44,13 +44,17 @@ static bool FileHas(char const *path, char const *text) {
 static void WriteFirstConfig(void) {
     char const *const path = NX_ROOT "/save/config.cfg";
     bool const old = Exists(path);
-    if (old && FileHas(path, "nx_defaults \"6\"")) return;
+    if (old && FileHas(path, "nx_defaults \"7\"")) return;
+    bool const sixth = old && FileHas(path, "nx_defaults \"6\"");
     bool const fifth = old && FileHas(path, "nx_defaults \"5\"");
     bool const fourth = old && FileHas(path, "nx_defaults \"4\"");
     bool const third = old && FileHas(path, "nx_defaults \"3\"");
     FILE *file = fopen(path, "a");
     if (!file) { fprintf(stderr, "[nx] cannot write %s: %s\n", path, strerror(errno)); return; }
-    if (fifth) { /* the sixth measures */
+    /* The seventh has presets. A saved file starts with the finest at 60 frames a second, which is the nearest to what the
+     * builds before set; its own settings stay behind Custom. */
+    fprintf(file, "\nseta r_preset \"%d\"", old ? 4 : 3);
+    if (sixth || fifth) { /* the sixth measures */
         fputs("\n" NX_DEFAULTS "\n", file);
         fclose(file);
         return;
@@ -129,6 +133,37 @@ static int End(int code) {
     return code;
 }
 
+/* How fast a core runs, by additions that each wait for the one before: one a cycle. The best of a few, since another
+ * thread may come between. A whole session once ran at half speed (docs/nx/performance.md), and nothing in the log said so. */
+static int CoreMHz(void) {
+    u64 best = UINT64_MAX;
+    for (int i = 0; i < 5; i++) {
+        u64 n = 1000, sum = 0;
+        u64 const start = armGetSystemTick();
+        __asm__ volatile("1:\n.rept 100\nadd %1, %1, %0\n.endr\nsubs %0, %0, #1\nb.ne 1b\n" : "+r"(n), "+r"(sum) : : "cc");
+        u64 const ns = armTicksToNs(armGetSystemTick() - start);
+        if (ns < best) best = ns;
+    }
+    return best ? (int)(100000000ull / best) : 0;
+}
+
+/* A line when the speed is another than the last one told. */
+static void TellSpeed(void) {
+    static int told;
+    static u32 told_config;
+    int const mhz = CoreMHz();
+    u32 config = 0;
+    appletGetCurrentPerformanceConfiguration(&config);
+    if (abs(mhz - told) * 20 <= told && config == told_config) return;
+    u32 charge = 0;
+    PsmChargerType charger = PsmChargerType_Unconnected;
+    bool const power = R_SUCCEEDED(psmInitialize()); /* a system that does not let us ask says so, and the line says -1 */
+    if (power) psmGetBatteryChargePercentage(&charge), psmGetChargerType(&charger), psmExit();
+    fprintf(stderr, "[nx] a core runs at %d MHz, configuration %#x, battery %d%%, charger %d\n", mhz, (unsigned)config,
+            power ? (int)charge : -1, power ? (int)charger : -1);
+    told = mhz, told_config = config;
+}
+
 int main(int argc, char **argv) {
     (void)argc, (void)argv;
     chdir("sdmc:/"); /* before any path without a device */
@@ -172,7 +207,8 @@ int main(int argc, char **argv) {
     int const failed = NX_StartThread(&game_thread, NX_GAME_STACK, RunGame, NULL);
     if (failed) { ShowProblem("The game could not start.", strerror(failed)); return End(1); }
     int waited = 0;
-    while (!atomic_load(&game_done)) {
+    for (u32 pass = 0; !atomic_load(&game_done); pass++) {
+        if (pass % 250 == 0) TellSpeed(); /* every 5 s, 0.5 ms of work */
         if (!atomic_load(&nx_quit) && !appletMainLoop()) atomic_store(&nx_quit, true);
         else atomic_store(&nx_focus, appletGetFocusState() == AppletFocusState_InFocus);
         if (atomic_load(&nx_quit) && ++waited > 250) { /* the system closes the program: nothing goes on after it */

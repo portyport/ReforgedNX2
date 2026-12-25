@@ -86,13 +86,17 @@
 extern texture_t *Texture;
 
 #ifndef __EMSCRIPTEN__
+static double limiter_waited; /* milliseconds since Com_LimiterWaited was last asked */
+double Com_LimiterWaited(void) { double const ms = limiter_waited; return limiter_waited = 0, ms; }
+
 static void Com_LimitFrameRate(Uint64 frame_start, Uint64 frequency, bool dedicated) {
     int maxfps;
+    Uint64 const entered = SDL_GetPerformanceCounter();
     Uint64 target_ticks;
 
     if (dedicated || !frequency) return;
 
-    maxfps = Cvar_Integer("com_maxfps", 0);
+    maxfps = Com_ShownRate(Cvar_Integer("com_maxfps", 0), Cvar_Integer("vid_refresh", 0));
     if (maxfps <= 0) return;
 
     target_ticks = frequency / (Uint64)maxfps;
@@ -104,7 +108,7 @@ static void Com_LimitFrameRate(Uint64 frame_start, Uint64 frequency, bool dedica
         Uint64 remaining;
         Uint32 delay_ms;
 
-        if (elapsed >= target_ticks) return;
+        if (elapsed >= target_ticks) { limiter_waited += 1000.0 * (double)(now - entered) / (double)frequency; return; }
 
         remaining = target_ticks - elapsed;
         delay_ms = (Uint32)((remaining * 1000ULL) / frequency);
@@ -399,6 +403,7 @@ typedef struct {
     char errmsg[MAXPRINTMSG]; /* its text: the worker's com_errormsg is its own thread's */
 } server_worker_t;
 
+#define SLOW_LOGIC_MS 60 // a call of the server that long is named in the log
 static server_worker_t server_worker;
 static _Thread_local bool com_in_server_worker;
 static bool com_server_worker_failed; /* thread creation failed once: stay serial instead of retrying every frame */
@@ -461,6 +466,8 @@ static int Com_ServerWorkerMain(void *unused) {
         SDL_SemWait(server_worker.work);
         if (server_worker.stop) break;
         Uint64 start = SDL_GetPerformanceCounter();
+        double const busy = Sys_ThreadMs();
+        Sys_WatchBegin();
         if ((server_worker.error = setjmp(frame)))
             snprintf(server_worker.errmsg, sizeof(server_worker.errmsg), "%s", com_errormsg);
         else
@@ -468,6 +475,17 @@ static int Com_ServerWorkerMain(void *unused) {
         Uint64 end = SDL_GetPerformanceCounter();
         Uint64 frequency = SDL_GetPerformanceFrequency();
         server_worker.last_ms = frequency ? (double)(end - start) * 1000.0 / frequency : 0.0;
+        char read[96];
+        double read_ms;
+        uint32_t const reads = FS_TakeReads(read, &read_ms);
+        bool const slow = server_worker.last_ms > SLOW_LOGIC_MS && Cvar_Integer("scr_fps_log", 0);
+        if (slow) {
+            fprintf(stderr, "[slow] the logic took %.0f ms for %u ms of the game", server_worker.last_ms, (unsigned)server_worker.msec);
+            if (busy >= 0) fprintf(stderr, ", %.0f of them at work", Sys_ThreadMs() - busy); /* the rest it waited */
+            if (reads) fprintf(stderr, "; it read %u files in %.0f ms (the last: %s)", (unsigned)reads, read_ms, read);
+            fputc('\n', stderr);
+        }
+        Sys_WatchEnd(slow);
         SDL_SemPost(server_worker.done);
     }
     return 0;
@@ -555,7 +573,7 @@ void Com_PumpMapPresentation(void) {
  * the server on the main thread: fast-forward promises one tick per loop. */
 static bool Com_ServerWorkerWanted(main_frame_state_t const *state) {
     return !state->dedicated && Cvar_Integer("com_server_worker", 0) && !Cvar_Integer("online_mode", 0) &&
-        !Cvar_Integer("com_fast_forward", 0);
+        !Cvar_Integer("com_fast_forward", 0) && !Cvar_Integer("com_fixed_msec", 0);
 }
 
 /* What the server and client state decide; read only while no server frame runs. Signon, loading, map changes and
@@ -587,7 +605,8 @@ static bool Com_ServerStep(main_frame_state_t const *state, bool thread) {
 static void Main_FrameRun(void *argument) {
     main_frame_state_t *state = (main_frame_state_t *)argument;
     uint32_t current_time = SDL_GetTicks();
-    uint32_t elapsed = current_time - state->previous_time;
+    int const fixed = Cvar_Integer("com_fixed_msec", 0); /* every run then shows the same frames, to compare pictures */
+    uint32_t elapsed = fixed > 0 ? (uint32_t)fixed : current_time - state->previous_time;
     bool profile = Cvar_Integer("com_profile", 0) != 0;
     Uint64 start = profile ? SDL_GetPerformanceCounter() : 0;
     bool const wanted = Com_ServerWorkerWanted(state), was_pending = server_worker.pending;
