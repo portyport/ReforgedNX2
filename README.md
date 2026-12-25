@@ -42,7 +42,7 @@ It is currently built for version **3.0.1.24371** of the game.
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
-> **Status: beta.** You can play it, and it runs well. Expect some bugs.
+> **Status: beta.** It runs well and you can play it now. Expect some bugs.
 
 ## You need to own the game
 
@@ -92,17 +92,20 @@ If you change a setting yourself, the preset switches to **Custom**.
 
 ## Where it's at
 
-It's playable. All three graphics modes work, all nine campaigns are in, and so are skirmish, custom maps, cutscenes, saving and sound.
+You can play it. All nine campaigns are in, along with skirmish, custom maps, cutscenes, saving and sound, and it works in Classic, Reforged and Definitive Edition graphics.
 
-Most of the testing has been on PC. Only a few missions have been played on an actual Switch 2 so far. A script has run through every campaign mission, but it had to force the win on about 4 in 10 of them, so some could still be broken.
+On a Switch 2 we've played missions from the Prologue, Human, Orc and Night Elf campaigns, some of them many times over while working on the frame rate. All the graphics presets were tried there too.
+
+The rest was tested on PC. A script has gone through every campaign mission, but it had to force the win on about 4 in 10 of them, so some could still be broken. If you get stuck in one, please [open an issue](https://github.com/portyport/ReforgedNX2/issues).
 
 Still to do:
 
+* Get rid of the half second stop when a map first appears.
 * Make Quality run at 60 FPS too.
-* Smooth out the start of a mission. It stops for about half a second when the map first appears.
-* Fix up the computer players and some of the balance.
-* Finish a few settings in the options menu that don't fully work yet.
+* Play more of the campaigns on the console, from start to finish.
+* Compare the computer players and the balance with the original game.
 * Lua maps only work with one human player for now.
+* The extra replay view shows heroes, units and resources, but not what each player is building yet.
 
 ## Out of scope
 
