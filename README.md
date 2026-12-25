@@ -29,8 +29,6 @@
 </tr>
 </table>
 
-Screenshots are from the PC version of the engine in Reforged graphics. The Switch 2 runs the same engine, but lowers the 3D resolution when it needs to.
-
 This is a homebrew engine that plays Warcraft III on the Switch 2. It runs natively, not through an emulator, and loads the game files you copy over from your PC install.
 
 It is currently built for version **3.0.1.24371** of the game.
