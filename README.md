@@ -15,7 +15,7 @@ It is currently built for version **3.0.1.24371** of the game.
 * A controller layout made for handheld play, plus Joy-Con 2 mouse, USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
 
-> **Status: alpha.** It plays, but bigger maps can still drop frames and there will be bugs.
+> **Status: beta.** You can play it, and it runs well. The biggest mission we've tried on the console settles at 60 FPS. Expect some bugs.
 
 ## You need to own the game
 
@@ -57,7 +57,8 @@ Most of the testing has been on PC. Only a few missions have been played on an a
 
 Still to do:
 
-* Get it to a steady 60 FPS everywhere. Some maps hold it already, the bigger ones can still dip.
+* Get every map to a steady 60 FPS. The start of a big mission still dips and can hitch for a moment.
+* Raise the 3D resolution. It drops by itself to keep the frame rate up, so the picture isn't as sharp as it could be.
 * Fix up the computer players and some of the balance.
 * Finish a few settings in the options menu that don't fully work yet.
 * Lua maps only work with one human player for now.
