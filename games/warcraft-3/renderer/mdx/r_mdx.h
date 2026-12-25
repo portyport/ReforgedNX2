@@ -654,6 +654,7 @@ typedef struct mdxEventSpan_s {
     mdxSequence_t const *previous_seq, *current_seq;
 } mdxEventSpan_t;
 
+bool MDLX_MotionBox(mdxModel_t const *model, uint32_t frame, box3_t *out); /* wider than bounds.box: with what the animation moves */
 mdxSequence_t const *R_FindSequenceAtTime(mdxModel_t const *model, uint32_t time);
 /* The game holds this entity's animation: both samples are one frame. R_AdvanceFrameClocks writes one frame to both
  * of an RF_FRAME_CLOCK entity, which the game marks only while its animation runs, so that one is never held. */

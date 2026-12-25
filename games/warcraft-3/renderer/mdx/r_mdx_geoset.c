@@ -679,8 +679,10 @@ void MDX_RenderModel(renderEntity_t const *entity,
             return;
         if (!Frustum_ContainsBox(&tr.viewDef.frustum, &model->bounds.box, transform))
             return;
+        box3_t reach = model->bounds.box;
+        if (tr.render_phase == RENDER_PHASE_LIGHTS) MDLX_MotionBox(model, entity->frame, &reach);
         if (tr.early_depth ? !R_AreaExplored(&sphere.center, sphere.radius)
-                           : tr.render_phase == RENDER_PHASE_LIGHTS && !R_CasterShows(&sphere)) return;
+                           : tr.render_phase == RENDER_PHASE_LIGHTS && !R_CasterShows(&sphere, &reach, transform)) return;
     }
 
     /* Retain the stable scene identity when animation remapping substitutes

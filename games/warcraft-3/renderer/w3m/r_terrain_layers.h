@@ -23,6 +23,7 @@ typedef enum {
 
 struct MapLayer {
     MAPLAYERTYPE type;
+    bool whole; /* ground: only tiles that hide all beneath them */
     buffer_t const *buffer;
     texture_t const *texture;
     maplayer_t *next;

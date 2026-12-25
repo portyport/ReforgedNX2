@@ -9,6 +9,8 @@
 #include "r_terrain_layers.h"
 
 #define MAX_MAP_LAYERS 16
+#define GROUND_WHOLE MAX_MAP_LAYERS // ground batch; from here on the whole tiles of each ground, drawn without blending
+#define GROUND_BATCHES (GROUND_WHOLE + MAX_MAP_LAYERS)
 
 extern mapsegment_t *g_mapSegments;
 /* Spatial queries stay at the interpolated game position even when the visible footprint is asymmetric. */
@@ -24,7 +26,7 @@ static const uint8_t r_cliff_corners[] = { 1, 0, 2, 3 }; /* Native MDX configura
 /* Retail rotates cliff geometry -90 degrees; selecting a rotated filename does not preserve authored UVs/shape. */
 static const mat4_t r_cliff_axes = { .v = {0,-1,0,0, 1,0,0,0, 0,0,1,0, 0,0,0,1} };
 
-maplayer_t *R_BuildGroundLayerGlobal(war3map_t const *map, uint32_t layer);
+maplayer_t *R_BuildGroundLayerGlobal(war3map_t const *map, uint32_t layer); /* GROUND_WHOLE + layer: its whole tiles */
 void R_UpdateGroundSegment(war3map_t const *map, uint32_t sx, uint32_t sy);
 void R_PrepareGroundVisibility(bool cull);
 void R_DrawGroundLayer(maplayer_t const *layer);

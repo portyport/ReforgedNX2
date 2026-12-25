@@ -460,6 +460,20 @@ bool R_AreaExplored(vec3_t const *center, float radius) {
     return true;
 }
 
+bool R_AreaMasked(box2_t const *area) {
+    int const width = (int)tr.viewDef.fow_width, height = (int)tr.viewDef.fow_height;
+    int const mask = R_FogMaskMode(tr.viewDef.rdflags);
+    vec2_t const at = R_WorldOrigin(), size = R_WorldSize();
+    if (R_FogFullyDisabled(tr.viewDef.rdflags) || (mask != R_FOG_MASK_BLACK && mask != R_FOG_MASK_BLACK_NOFOG)) return false;
+    if (!tr.viewDef.fow_data || !fow_resources.network || !fow_resources.network_blur || size.x <= 0.0f || size.y <= 0.0f) return false;
+    int const left = (int)floorf((area->min.x - at.x) / size.x * width) - 1, right = (int)floorf((area->max.x - at.x) / size.x * width) + 1;
+    int const low = (int)floorf((area->min.y - at.y) / size.y * height) - 1, high = (int)floorf((area->max.y - at.y) / size.y * height) + 1;
+    for (int y = MAX(0, MIN(low, height - 1)); y <= MAX(0, MIN(high, height - 1)); y++)
+        for (int x = MAX(0, MIN(left, width - 1)); x <= MAX(0, MIN(right, width - 1)); x++)
+            if (fow_resources.network_blur[(size_t)y * width + x]) return false;
+    return true;
+}
+
 /* Step displayed fog values toward target by at most max_step; returns true if any cell changed. */
 bool R_FogFadeStep(uint8_t *current, uint8_t const *target, size_t count, uint8_t max_step) {
     bool changed = false;

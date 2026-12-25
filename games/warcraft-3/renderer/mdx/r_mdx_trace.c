@@ -24,6 +24,18 @@ static void MDLX_BoxUnion(box3_t *dst, bool *valid, box3_t const *src) {
     dst->max.y = MAX(dst->max.y, src->max.y); dst->max.z = MAX(dst->max.z, src->max.z);
 }
 
+/* The box a model stays in while the animation at `frame` plays, by its mesh and by what the file says of that animation,
+ * or of all of them between two: a bird circles far outside its mesh, and a Lordaeron tree's lies folded in the ground. */
+bool MDLX_MotionBox(mdxModel_t const *model, uint32_t frame, box3_t *out) {
+    box3_t box = { 0 };
+    bool valid = false;
+    mdxSequence_t const *seq = R_FindSequenceAtTime(model, frame);
+    MDLX_BoxUnion(&box, &valid, &model->bounds.box);
+    MDLX_BoxUnion(&box, &valid, seq && MDLX_BoxValid(&seq->bounds.box) ? &seq->bounds.box : &model->info.bounds.box);
+    if (valid) *out = box;
+    return valid;
+}
+
 /* Conservative model-local broadphase AABB for mesh ray tracing. Returns false when the
  * model carries no precomputed bounds (e.g. minimal test fixtures), skipping broadphase. */
 static bool MDLX_PickBroadphaseBox(mdxModel_t const *model, uint32_t frame, box3_t *out) {
@@ -31,6 +43,10 @@ static bool MDLX_PickBroadphaseBox(mdxModel_t const *model, uint32_t frame, box3
     bool valid = false;
     mdxSequence_t const *seq = R_FindSequenceAtTime(model, frame);
     if (!model->flags_baked && model->bounds.radius <= 0.0f) return false;
+    /* The Reforged files' extents are true ones. The sum of all their bones' ways, which guards against a custom model's stale
+     * extents below, is thousands of units for a skeleton of 200: a third of the map was posed and searched each time the
+     * pointer asked what is under it, 25 ms on a fast PC and 70 on a Switch 2. */
+    if (model->has_hd_material && MDLX_MotionBox(model, frame, out)) return true;
     MDLX_BoxUnion(&box, &valid, &model->bounds.box);
     MDLX_BoxUnion(&box, &valid, &model->info.bounds.box);
     if (seq) MDLX_BoxUnion(&box, &valid, &seq->bounds.box);

@@ -27,7 +27,7 @@ texture_t const *g_groundTextures[MAX_MAP_LAYERS] = { NULL };
 static bool g_warn_missing_terrain_art[MAX_MAP_LAYERS];
 /* Whole-map ground buffer plus the first vertex of each segment's slice (segment count + 1 entries). */
 typedef struct { maplayer_t *layer; uint32_t *first; uint32_t columns, rows; } groundBatch_t;
-static groundBatch_t g_groundBatches[MAX_MAP_LAYERS];
+static groundBatch_t g_groundBatches[GROUND_BATCHES];
 static box3_t *g_groundSegmentBounds;
 static bool *g_groundSegmentVisible;
 static uint32_t g_groundSegmentColumns, g_groundSegmentRows;
@@ -150,7 +150,7 @@ void R_ResetTerrainNormalCache(void) {
 /* The layers themselves belong to g_groundLayers and are freed with it; only the range tables live here. */
 void R_ResetGroundTextures(void) {
     R_InvalidateSplatGeometryCache();
-    FOR_LOOP(i, MAX_MAP_LAYERS) SAFE_DELETE(g_groundBatches[i].first, ri.MemFree);
+    FOR_LOOP(i, GROUND_BATCHES) SAFE_DELETE(g_groundBatches[i].first, ri.MemFree);
     SAFE_DELETE(g_groundSegmentBounds, ri.MemFree);
     SAFE_DELETE(g_groundSegmentVisible, ri.MemFree);
     SAFE_DELETE(g_tile_ground.ground, ri.MemFree);
@@ -232,10 +232,37 @@ vec3_t R_GetVertexNormal(war3map_t const *map, uint32_t x, uint32_t y) {
     return R_TerrainGridNormal(&grid, x, y);
 }
 
-static void R_MakeTile(war3map_t const *map, uint32_t x, uint32_t y, uint32_t ground, texture_t const *texture) {
+/* The picture whose cells a ground's tiles take: Reforged's where there is one. */
+static texture_t const *R_GroundPicture(uint32_t ground) {
+    hdTextures_t set;
+    return R_HdTextures(g_groundTextures[ground], &set) ? set.color : g_groundTextures[ground];
+}
+
+/* The ground that hides layer 0 and all else beneath it in a cell, or 0: the lowest one there, where its art lets nothing
+ * through. Such a tile is drawn as layer 0 is, without blending, and layer 0 leaves the cell out. On Reforged's maps that
+ * is most of them, and each cost a whole lit pixel that nobody saw. */
+static uint32_t R_GroundCovers(war3map_t const *map, uint32_t x, uint32_t y, war3mapVertex_t const tile[4]) {
+    uint32_t const low = MIN(MIN(tile[0].ground, tile[1].ground), MIN(tile[2].ground, tile[3].ground));
+    texture_t const *art = low ? R_GroundPicture(low) : NULL;
+    if (!art || !art->whole_cells) return 0;
+    vertex_t quad[6];
+    SetTileUV(GetWar3MapVertex(map, x, y), 15, quad, art);
+    /* A square atlas is four cells wide, an extended one eight: a cell is one or two of the picture's eight columns. */
+    float const left = quad[0].texcoord.x, wide = quad[1].texcoord.x - left;
+    uint32_t const row = (uint32_t)((quad[0].texcoord.y + quad[2].texcoord.y) * 2.0f) * 8;
+    uint32_t const parts = 1u << (row + (uint32_t)((left + wide * 0.25f) * 8.0f)) | 1u << (row + (uint32_t)((left + wide * 0.75f) * 8.0f));
+    return (art->whole_cells & parts) == parts ? low : 0;
+}
+
+static void R_MakeTile(war3map_t const *map, uint32_t x, uint32_t y, uint32_t batch, texture_t const *texture) {
     struct War3MapVertex tile[4];
+    uint32_t const ground = batch % MAX_MAP_LAYERS;
     GetTileVertices(x, y, map, tile);
     int _tile = GetTile(tile, ground);
+    if (_tile == 15) {
+        uint32_t const covers = R_GroundCovers(map, x, y, tile);
+        if (batch >= GROUND_WHOLE ? !ground || covers != ground : covers && (!ground || covers == ground)) return;
+    } else if (batch >= GROUND_WHOLE) return;
     /* Special doodads replace cliff meshes; the authored ground remains beneath the cave. */
     if (!_tile || !R_TileHasGround(map, x, y))
         return;
@@ -1476,18 +1503,16 @@ static texture_t const *R_GroundLayerTexture(war3map_t const *map, uint32_t laye
     return NULL;
 }
 
-/* Bake one segment's tiles for a ground layer into the scratch buffer and return the vertex count. */
-static uint32_t R_BakeGroundSegment(war3map_t const *map, uint32_t sx, uint32_t sy, uint32_t layer) {
+/* Bake one segment's tiles for a ground batch into the scratch buffer and return the vertex count. */
+static uint32_t R_BakeGroundSegment(war3map_t const *map, uint32_t sx, uint32_t sy, uint32_t batch) {
     uint32_t const x0 = sx * GROUND_SEGMENT_SIZE, y0 = sy * GROUND_SEGMENT_SIZE;
     uint32_t const x1 = MIN(x0 + GROUND_SEGMENT_SIZE, map->width - 1);
     uint32_t const y1 = MIN(y0 + GROUND_SEGMENT_SIZE, map->height - 1);
-    texture_t const *texture = g_groundTextures[layer];
-    hdTextures_t set;
-    if (R_HdTextures(texture, &set)) texture = set.color; /* its own shape: with or without the extra tiles */
+    texture_t const *texture = R_GroundPicture(batch % MAX_MAP_LAYERS); /* its own shape: with or without the extra tiles */
     ground_current_vertex = ground_vertex_buffer;
     for (uint32_t x = x0; x < x1; x++)
         for (uint32_t y = y0; y < y1; y++)
-            R_MakeTile(map, x, y, layer, texture);
+            R_MakeTile(map, x, y, batch, texture);
     return (uint32_t)(ground_current_vertex - ground_vertex_buffer);
 }
 
@@ -1513,7 +1538,8 @@ static box3_t R_GroundSegmentBounds(war3map_t const *map, uint32_t sx, uint32_t 
  * per segment per layer. Tiles are baked segment by segment and each segment's first vertex is recorded, so
  * a terrain deformation or a map editor edit re-bakes only its own slice (R_UpdateGroundSegment). A ground of the
  * tile list that no corner uses yet still gets its batch, empty, so the editor's first stroke of it has one to grow. */
-maplayer_t *R_BuildGroundLayerGlobal(war3map_t const *map, uint32_t layer) {
+maplayer_t *R_BuildGroundLayerGlobal(war3map_t const *map, uint32_t batch) {
+    uint32_t const layer = batch % MAX_MAP_LAYERS;
     uint32_t const segs_x = (map->width - 1 + GROUND_SEGMENT_SIZE - 1) / GROUND_SEGMENT_SIZE;
     uint32_t const segs_y = (map->height - 1 + GROUND_SEGMENT_SIZE - 1) / GROUND_SEGMENT_SIZE;
     uint32_t const segment_count = segs_x * segs_y;
@@ -1522,6 +1548,7 @@ maplayer_t *R_BuildGroundLayerGlobal(war3map_t const *map, uint32_t layer) {
     uint32_t *first;
 
     if (!R_GroundLayerTexture(map, layer)) return NULL;
+    FOR_LOOP(i, MIN(map->num_grounds, MAX_MAP_LAYERS)) R_GroundLayerTexture(map, i); /* any of them may cover a cell */
     R_EnsureTileGroundCache(map);
     /* Construction scratch must not remain resident (or leak when the next map is larger). */
     whole = cursor = ri.MemAlloc(sizeof(vertex_t) * (map->width - 1) * (map->height - 1) * 6);
@@ -1544,7 +1571,7 @@ maplayer_t *R_BuildGroundLayerGlobal(war3map_t const *map, uint32_t layer) {
         }
     }
     FOR_LOOP(sy, segs_y) FOR_LOOP(sx, segs_x) {
-        uint32_t const count = R_BakeGroundSegment(map, sx, sy, layer);
+        uint32_t const count = R_BakeGroundSegment(map, sx, sy, batch);
         first[sx + sy * segs_x] = (uint32_t)(cursor - whole);
         memcpy(cursor, ground_vertex_buffer, count * sizeof(vertex_t));
         cursor += count;
@@ -1553,11 +1580,12 @@ maplayer_t *R_BuildGroundLayerGlobal(war3map_t const *map, uint32_t layer) {
     ground_current_vertex = NULL;
     mapLayer = ri.MemAlloc(sizeof(maplayer_t));
     mapLayer->texture = g_groundTextures[layer];
+    mapLayer->whole = batch >= GROUND_WHOLE;
     mapLayer->type = MAPLAYERTYPE_GROUND;
     mapLayer->num_vertices = (uint32_t)(cursor - whole);
     mapLayer->buffer = R_MakeVertexArrayObject(whole, mapLayer->num_vertices);
     ri.MemFree(whole);
-    g_groundBatches[layer] = (groundBatch_t){ .layer = mapLayer, .first = first,
+    g_groundBatches[batch] = (groundBatch_t){ .layer = mapLayer, .first = first,
                                                .columns = segs_x, .rows = segs_y };
     return mapLayer;
 }
@@ -1591,10 +1619,10 @@ void R_UpdateGroundSegment(war3map_t const *map, uint32_t sx, uint32_t sy) {
         uint32_t const gx = sx * chunks + dx, gy = sy * chunks + dy;
         if (g_groundSegmentBounds && gx < g_groundSegmentColumns && gy < g_groundSegmentRows)
             g_groundSegmentBounds[gx + gy * g_groundSegmentColumns] = R_GroundSegmentBounds(map, gx, gy);
-        FOR_LOOP(layer, MAX_MAP_LAYERS) {
-            groundBatch_t *batch = &g_groundBatches[layer];
+        FOR_LOOP(i, GROUND_BATCHES) {
+            groundBatch_t *batch = &g_groundBatches[i];
             if (!batch->layer || gx >= batch->columns || gy >= batch->rows) continue;
-            uint32_t const index = gx + gy * batch->columns, count = R_BakeGroundSegment(map, gx, gy, layer);
+            uint32_t const index = gx + gy * batch->columns, count = R_BakeGroundSegment(map, gx, gy, i);
             ground_current_vertex = NULL;
             if (count != batch->first[index + 1] - batch->first[index]) R_ResizeGroundSlice(batch, index, count);
             else if (count) R_UpdateVertexArrayObject(batch->layer->buffer, batch->first[index], ground_vertex_buffer, count);
@@ -1626,7 +1654,7 @@ void R_DrawGroundLayerLit(maplayer_t const *layer, terrainLighting_t const *base
                                     g_groundSegmentBounds != NULL;
 
     if (!layer || !layer->buffer || !layer->num_vertices) return;
-    FOR_LOOP(i, MAX_MAP_LAYERS) {
+    FOR_LOOP(i, GROUND_BATCHES) {
         if (g_groundBatches[i].layer == layer) {
             batch = &g_groundBatches[i];
             break;

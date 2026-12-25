@@ -35,6 +35,7 @@ typedef struct mdxInstanceDraw_s {
     texture_t const *texture;
     uint32_t layer, base, palette, seq, lights; /* lights: MDLX_LightSet */
     bool unshaded;
+    bool whole; /* an alpha-keyed layer whose picture has no holes (MDLX_IsWhole): drawn as a solid one */
     float boundary; /* R_W3BoundaryObject: the record's second texel carries it to v_boundary */
     vec4_t color;
     mdxHdLayer_t hd;
@@ -197,6 +198,13 @@ static void MDLX_InstanceWritePose(mdxEntityDraw_t const *draw, uint32_t *base, 
     MDLX_SetPoseSamplePalette(*palette);
 }
 
+/* Whether an alpha key leaves out nothing of a picture. The Reforged art marks nearly every material as a cutout, also the
+ * walls of a tower, and the chip does more for one: it asks each pixel's alpha before it knows the depth, and blends. A
+ * shadow needs only what the key keeps, the picture itself texels that hide all behind them. */
+static bool MDLX_IsWhole(texture_t const *texture, bool shadow) {
+    return texture && texture->least_alpha >= (shadow ? 192 : 255);
+}
+
 static bool MDLX_InstanceQueue(mdxInstanceDraw_t const *draw) {
     if (inst.ndraws == inst.draw_capacity) {
         uint32_t const capacity = MAX(inst.draw_capacity * 2, MDX_INSTANCE_DRAWS_MIN);
@@ -323,15 +331,17 @@ bool MDLX_InstanceSubmit(mdxEntityDraw_t const *draw) {
             mdxHdLayer_t hd;
             MDLX_HdLayer(&(mdxHdSource_t){ .model = model, .layer = layer, .frame = entity->frame, .skin = skin,
                                            .team = TEAM_INDEX(entity->team), .skin_slot = skin_slot }, &texture, &hd);
+            float const opacity = geoset_color.w * alpha;
+            bool const whole = layer->blendMode == BLEND_MODE_ALPHAKEY && opacity >= ALPHA_FULL && MDLX_IsWhole(texture, casts && !tr.early_depth);
             if (casts) { /* what does not reach the depth map must not split a batch */
                 hd = (mdxHdLayer_t){ .team = tr.texture[TEX_WHITE] };
-                if (R_AlphaCutoff(layer->blendMode) <= 0.0f) texture = tr.texture[TEX_WHITE];
+                if (whole || R_AlphaCutoff(layer->blendMode) <= 0.0f) texture = tr.texture[TEX_WHITE];
             }
             if (!MDLX_InstanceQueue(&MAKE(mdxInstanceDraw_t, .model = model, .geoset = geoset, .mesh = MDX_DetailMesh(geoset, coarse),
                     .material = material, .layer = layerID, .base = base, .palette = palette, .lights = lights, .seq = inst.seq++,
-                    .unshaded = !casts && (force_unshaded || (layer->flags & MODEL_GEO_UNSHADED)), .boundary = boundary,
-                    .texture = texture, .hd = hd,
-                    .color = { geoset_color.x, geoset_color.y, geoset_color.z, geoset_color.w * alpha })))
+                    .unshaded = !casts && (force_unshaded || (layer->flags & MODEL_GEO_UNSHADED)), .whole = whole,
+                    .boundary = boundary, .texture = texture, .hd = hd,
+                    .color = { geoset_color.x, geoset_color.y, geoset_color.z, opacity })))
                 return true; /* allocation failure is logged; the entity's remaining layers are lost */
             if (solid) continue;
             mdxScenePlace_t const place = MDLX_LayerPlace(geoset, material, layerID, draw->transform);
@@ -352,13 +362,15 @@ static int MDLX_CompareInstanceDraws(void const *a, void const *b) {
     if (lhs->texture != rhs->texture) return (uintptr_t)lhs->texture < (uintptr_t)rhs->texture ? -1 : 1;
     if (lhs->hd.team != rhs->hd.team) return (uintptr_t)lhs->hd.team < (uintptr_t)rhs->hd.team ? -1 : 1;
     if (lhs->lights != rhs->lights) return lhs->lights < rhs->lights ? -1 : 1;
+    if (lhs->whole != rhs->whole) return lhs->whole ? -1 : 1;
     if (lhs->unshaded != rhs->unshaded) return lhs->unshaded < rhs->unshaded ? -1 : 1;
     return lhs->seq < rhs->seq ? -1 : lhs->seq > rhs->seq;
 }
 
 static bool MDLX_SameBatch(mdxInstanceDraw_t const *a, mdxInstanceDraw_t const *b) {
     return a->model == b->model && a->mesh == b->mesh && a->layer == b->layer &&
-           a->texture == b->texture && a->hd.team == b->hd.team && a->lights == b->lights && a->unshaded == b->unshaded;
+           a->texture == b->texture && a->hd.team == b->hd.team && a->lights == b->lights && a->unshaded == b->unshaded &&
+           a->whole == b->whole;
 }
 
 /* Upload the texels written since the last flush. Rows are whole, so the first one may be sent again. */
@@ -440,6 +452,11 @@ void MDLX_InstanceDraw(uint32_t first, uint32_t record, uint32_t count) {
     if (!MDLX_ApplyLayerState(&MAKE(mdxLayerState_t, .shader = shader, .model = draw->model, .layer = layer,
             .layerID = draw->layer, .unshaded = draw->unshaded)))
         return;
+    if (draw->whole) {
+        shader->state.alphaCutoff = 0.0f;
+        R_SetAlphaKeyState(false);
+        R_Call(glDisable, GL_BLEND);
+    }
     if (draw->lights != inst.lit) MDLX_SetBatchLighting(shader, inst.lit = draw->lights);
     shader->state.uvMatrix = MDLX_LayerUVMatrix(draw->model, layer, 0); /* no texture animation */
     shader->state.firstBoneLookupIndex = (float)draw->geoset->palette_ofs;

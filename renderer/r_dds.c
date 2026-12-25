@@ -51,6 +51,45 @@ static uint32_t DDS_BlockFormat(uint32_t fourcc, uint32_t *bytes) {
     }
 }
 
+/* The least alpha of the 16 texels of a BC3 block. */
+static uint8_t DDS_BlockAlpha(uint8_t const *block) {
+    uint32_t const a = block[0], b = block[1];
+    uint64_t bits = 0;
+    uint32_t least = 255;
+    FOR_LOOP(i, 6) bits |= (uint64_t)block[2 + i] << (8 * i);
+    FOR_LOOP(i, 16) {
+        uint32_t const at = (uint32_t)(bits >> (3 * i)) & 7;
+        uint32_t const alpha = at < 2 ? block[at] : a > b ? ((8 - at) * a + (at - 1) * b) / 7 : at == 6 ? 0 : at == 7 ? 255 : ((6 - at) * a + (at - 1) * b) / 5;
+        least = MIN(least, alpha);
+    }
+    return (uint8_t)least;
+}
+
+/* texture_t.least_alpha of a level. A picture without holes is one block's alpha over and over; one with holes ends it early. */
+static uint8_t DDS_LeastAlpha(uint8_t const *at, uint64_t size, uint32_t format) {
+    uint8_t least = 255;
+    if (format == GL_COMPRESSED_RGB_S3TC_DXT1_EXT) return 255;
+    if (format != GL_COMPRESSED_RGBA_S3TC_DXT5_EXT) return 0;
+    for (uint64_t i = 0; i < size && least; i += 16)
+        if (!i || memcmp(at + i, at + i - 16, 8)) least = MIN(least, DDS_BlockAlpha(at + i));
+    return least;
+}
+
+#define DDS_SOLID 245 // alpha from which a tile of ground is taken as solid: what a 25th part of would show is not seen
+
+/* texture_t.whole_cells, by the largest level. */
+static uint32_t DDS_WholeCells(uint8_t const *at, uint32_t width, uint32_t height, uint32_t format) {
+    uint32_t const wide = width / 4, high = height / 4;
+    uint32_t cells = ~0u;
+    if (format == GL_COMPRESSED_RGB_S3TC_DXT1_EXT) return cells;
+    if (format != GL_COMPRESSED_RGBA_S3TC_DXT5_EXT || (width != height && width != height * 2) || wide < 8 || high < 4) return 0;
+    FOR_LOOP(y, high) FOR_LOOP(x, wide) {
+        uint32_t const cell = 1u << (y * 4 / high * 8 + x * 8 / wide);
+        if ((cells & cell) && DDS_BlockAlpha(at + ((size_t)y * wide + x) * 16) < DDS_SOLID) cells &= ~cell;
+    }
+    return cells;
+}
+
 /* r_texture_quality: 2 (High) takes every level, 1 leaves out the largest, 0 the two largest. Read on the thread that
  * uploads, so a change shows with the next textures loaded. */
 static uint32_t DDS_SkippedLevels(uint32_t width, uint32_t height, uint32_t levels) {
@@ -142,6 +181,7 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
         }
         uint32_t const skip = DDS_SkippedLevels(width, height, mipMapCount);
         uint32_t offset = 0, w = width, h = height;
+        texture->least_alpha = 255;
         R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
         for (uint32_t i = 0; i < mipMapCount; i++) {
             uint64_t const size = ((w + 3ull) / 4) * ((h + 3ull) / 4) * blockSize;
@@ -152,6 +192,8 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
             if (i >= skip) {
                 R_Call(glCompressedTexImage2D, GL_TEXTURE_2D, i - skip, format, w, h, 0, size, buf + pixelOffset + offset);
                 texture->bytes += (uint32_t)size;
+                texture->least_alpha = MIN(texture->least_alpha, DDS_LeastAlpha(buf + pixelOffset + offset, size, format));
+                if (i == skip) texture->whole_cells = DDS_WholeCells(buf + pixelOffset + offset, w, h, format);
             }
             offset += size;
             w=MAX(1,w/2); h=MAX(1,h/2);

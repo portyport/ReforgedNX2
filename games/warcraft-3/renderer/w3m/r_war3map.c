@@ -750,12 +750,15 @@ static mapsegment_t *R_BuildMapSegment(war3map_t const *map, uint32_t sx, uint32
     return mapSegment;
 }
 
+/* The first ground, the whole tiles of every other one, and then what is blended over them, ground after ground. */
 static void R_BuildGroundLayers(war3map_t const *map) {
+    for (uint32_t layer = map->num_grounds; layer > 1; layer--) {
+        maplayer_t *blended = R_BuildGroundLayerGlobal(map, layer - 1);
+        if (blended) { ADD_TO_LIST(blended, g_groundLayers); }
+    }
     for (uint32_t layer = map->num_grounds; layer > 0; layer--) {
-        maplayer_t *mapLayer = R_BuildGroundLayerGlobal(map, layer - 1);
-        if (mapLayer) {
-            ADD_TO_LIST(mapLayer, g_groundLayers);
-        }
+        maplayer_t *solid = R_BuildGroundLayerGlobal(map, layer > 1 ? GROUND_WHOLE + layer - 1 : 0);
+        if (solid) { ADD_TO_LIST(solid, g_groundLayers); }
     }
 }
 
@@ -1215,17 +1218,18 @@ void _W3M_DrawWorld(void) {
     tr.shader_default.state.surface = SURFACE_ATLAS;
     R_HdBeginGround(false);
     FOR_EACH_LIST(maplayer_t, layer, g_groundLayers) {
-        if (layer == g_groundLayers) {
+        bool const solid = layer == g_groundLayers || layer->whole;
+        if (solid) {
             R_Call(glDisable, GL_BLEND);
             R_Call(glDepthMask, GL_TRUE);
         } else {
-            /* Blended transition layers are coplanar with base layer 0; skip redundant depth writes. */
+            /* Blended transition layers are coplanar with the solid ones; skip redundant depth writes. */
             R_Call(glEnable, GL_BLEND);
             R_Call(glBlendFunc, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             R_Call(glDepthMask, GL_FALSE);
         }
         R_HdBindGround(layer->texture);
-        if (layer != g_groundLayers) tr.shader_default.state.material |= BZ_HD_LAID;
+        if (!solid) tr.shader_default.state.material |= BZ_HD_LAID;
         if (cull_ground_segments || (env && MDLX_SceneLightsCount() > 0)) {
             R_DrawGroundLayerLit(layer, env ? &base_env : NULL);
         } else {

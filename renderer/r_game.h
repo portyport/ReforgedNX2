@@ -84,6 +84,9 @@ int R_SolidVisibilityAt(uint32_t scene_index);
 int R_SolidVisibilityForEntity(renderEntity_t const *entity);
 bool R_TraceLocation(viewDef_t const *viewdef, float x, float y, vec3_t *point);
 float R_GetHeightAtPoint(float x, float y);
+void R_LowestGroundBegin(void); /* a view begins: the ground may have changed since the last */
+void R_ShutdownLowestGround(void);
+float R_LowestGround(box2_t const *area); /* no ground in it lies lower; may be somewhat below the lowest */
 void R_StartTerrainDeformation(terrainDeform_t const *deformation);
 void R_StopTerrainDeformation(uint32_t id, uint32_t fade_ms);
 void R_StopAllTerrainDeformations(void);

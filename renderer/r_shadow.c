@@ -169,6 +169,7 @@ void R_BeginShadowTarget(void) {
 }
 
 void R_ShutdownShadows(void) {
+    R_ShutdownLowestGround();
     R_ReleaseRenderTexture(point_map);
     point_map = NULL;
     R_ReleaseRenderTexture(tr.rt[RT_DEPTHMAP]);
@@ -195,7 +196,50 @@ bool R_CasterCounts(shownCasters_t const *by, sphere3_t const *caster) {
     return true;
 }
 
-bool R_CasterShows(sphere3_t const *caster) { return R_CasterCounts(&shown, caster); }
+bool R_CasterBoxCounts(shownCasters_t const *by, vec3_t const corners[8]) {
+    FOR_LOOP(i, FRUSTUM_NUM_PLANES) {
+        plane3_t const *p = by->camera.planes + i;
+        float const along = p->a * by->way.x + p->b * by->way.y + p->c * by->way.z;
+        float most = -1e30f;
+        FOR_LOOP(k, 8) {
+            float const from = p->a * corners[k].x + p->b * corners[k].y + p->c * corners[k].z + p->d;
+            most = MAX(most, from + MAX(along * MAX(corners[k].z - by->floor, 0.0f), 0.0f));
+        }
+        if (most <= 0.0f) return false;
+    }
+    return true;
+}
+
+/* The ground that a box and its shadow lie over. */
+static box2_t R_ShadowGround(vec3_t const corners[8], vec3_t const *way, float floor) {
+    box2_t area = { { 1e30f, 1e30f }, { -1e30f, -1e30f } };
+    FOR_LOOP(k, 8) FOR_LOOP(foot, 2) {
+        float const down = foot ? MAX(corners[k].z - floor, 0.0f) : 0.0f;
+        vec2_t const at = { corners[k].x + way->x * down, corners[k].y + way->y * down };
+        area.min = (vec2_t){ MIN(area.min.x, at.x), MIN(area.min.y, at.y) };
+        area.max = (vec2_t){ MAX(area.max.x, at.x), MAX(area.max.y, at.y) };
+    }
+    return area;
+}
+
+bool R_CasterShows(sphere3_t const *caster, box3_t const *bounds, mat4_t const *transform) {
+    if (!R_CasterCounts(&shown, caster)) return false;
+    if (shown.reach > 0.0f) return true;
+    vec3_t corners[8];
+    FOR_LOOP(i, 8) {
+        vec3_t const corner = { i & 1 ? bounds->max.x : bounds->min.x, i & 2 ? bounds->max.y : bounds->min.y, i & 4 ? bounds->max.z : bounds->min.z };
+        corners[i] = Matrix4_multiply_vector3(transform, &corner);
+    }
+    /* The lowest ground that the shadow would reach, were there none higher; it ends there at the latest. */
+    shownCasters_t by = shown;
+    FOR_LOOP(i, 2) {
+        box2_t const under = R_ShadowGround(corners, &by.way, by.floor);
+        by.floor = MAX(by.floor, R_LowestGround(&under));
+    }
+    if (!R_CasterBoxCounts(&by, corners)) return false;
+    box2_t const under = R_ShadowGround(corners, &by.way, by.floor);
+    return !R_AreaMasked(&under);
+}
 
 /* Casters only (models, and whatever terrain the game renderer's R_DrawWorld casts); only the colour pass emits
  * particles and events. Casters are culled against what the light sees, so an off-screen tree still shades the
@@ -245,6 +289,7 @@ void R_RenderShadowMap(void) {
     shown.camera = tr.viewDef.frustum, shown.reach = 0.0f;
     shown.way = (vec3_t){ -to_light.x / to_light.z, -to_light.y / to_light.z, -1.0f };
     shown.floor = tr.viewDef.target.z - SHADOW_GROUND_MARGIN;
+    R_LowestGroundBegin();
     R_DrawCasters();
     tr.shadow_ready = true;
 }

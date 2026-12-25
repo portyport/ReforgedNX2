@@ -120,6 +120,8 @@ struct texture {
     color32_t first_pixel; /* Decoded level-zero texel, for authored solid-color assets. */
     bool has_first_pixel;
     bool cube; /* a cube map: for R_BindCube only */
+    uint8_t least_alpha; /* no texel of any level has less; 0 where nobody looked */
+    uint32_t whole_cells; /* bit row * 8 + column of eight by four parts: a tile of ground there hides what is beneath it */
     bool solid; /* every level-zero texel equals first_pixel: drawing it equals a first_pixel-tinted white quad */
     uint8_t levels; /* mip levels uploaded without a gap from level 0 (R_SetMipChain); more than 1 samples them */
     uint32_t texid;
@@ -595,7 +597,10 @@ typedef struct {
     float reach; /* of the lamp; 0, the sun */
 } shownCasters_t;
 bool R_CasterCounts(shownCasters_t const *shown, sphere3_t const *caster);
-bool R_CasterShows(sphere3_t const *caster); /* R_CasterCounts of the depth map being drawn */
+/* The same for the eight corners of a model's box, by the sun: exact where the sphere around it is loose. */
+bool R_CasterBoxCounts(shownCasters_t const *shown, vec3_t const corners[8]);
+/* Whether a model counts in the depth map being drawn, down to the ground there is and not under the black mask. */
+bool R_CasterShows(sphere3_t const *caster, box3_t const *bounds, mat4_t const *transform);
 void R_RenderPointShadows(void); /* r_point_shadows; binds HD_UNIT_POINT_SHADOWS either way */
 void R_BeginShadowTarget(void); /* R_SetupGL(true): the depth map being drawn, bound and cleared */
 void R_ShutdownShadows(void);
@@ -740,6 +745,7 @@ uint32_t R_GetMinimapFogOfWarTexture(void);
 uint32_t R_SelectMinimapFogTexture(uint32_t rdflags, uint32_t active_tex, uint32_t white_tex);
 bool R_PointSeen(float x, float y);
 bool R_AreaExplored(vec3_t const *center, float radius); /* nothing in this square is left out as never explored */
+bool R_AreaMasked(box2_t const *area); /* all of it is */
 bool R_FogFadeStep(uint8_t *current, uint8_t const *target, size_t count, uint8_t max_step);
 void R_FogBlurTent(uint8_t const *src, uint8_t *tmp, uint8_t *dst, uint32_t width, uint32_t height);
 
