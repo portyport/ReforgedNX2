@@ -2036,7 +2036,7 @@ void CL_Init(void) {
     CL_InitRenderer(CL_VideoFlags() | (Cvar_Integer("r_hdr", 0) ? VID_HDR : 0));
     CL_CanvasInit();
     
-    S_Init();
+    if (S_Init()) S_ReadsBehind();
     CL_MusicInit();
     CL_MovieInit();
     CL_ReplayInit();
@@ -3254,6 +3254,7 @@ void CL_FramePrepare(uint32_t msec) {
     cl.time += msec;
 
     CL_Stage("session", 0);
+    CL_StagesDone();
     netadr_t online_host;
     if (Online_TakeConnection(&online_host)) CL_OnlineConnect(&online_host);
     if (cls.netchan.remote_address.type == NA_EOS && cls.state != ca_disconnected && !Online_InLobby())
@@ -3278,6 +3279,7 @@ void CL_FramePrepare(uint32_t msec) {
     CL_MusicUpdate();
     CL_Stage("sound", 0);
     CL_SoundFrame();
+    S_Frame();
     CL_SendSoundEvents();
     CL_CheckTimeout();
     CL_Stage("commands", 0);

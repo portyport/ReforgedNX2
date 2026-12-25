@@ -108,12 +108,25 @@ static void *RunGame(void *unused) {
 }
 
 /* A thread other than the main one must not end the program: control goes back to the program that started this one,
- * on the calling thread's stack. The game's thread leaves its code and waits; main does the rest. */
+ * on the calling thread's stack. The game's thread leaves its code and ends; main does the rest. */
 __attribute__((noreturn)) void __wrap_exit(int code) {
     if (!game_running || !pthread_equal(pthread_self(), game_thread)) __real_exit(code);
     game_code = code;
     atomic_store(&game_done, true);
-    for (;;) svcSleepThread(1000000000ll);
+    NX_LeaveThread();
+}
+
+/* The way back to the program that started this one, with none of our threads left. */
+static int End(int code) {
+    int const left = NX_WaitForThreads(1, 2000); /* the log's */
+    fprintf(stderr, "[nx] ended with %d", code);
+    if (left > 0) fprintf(stderr, ", %d threads still run", left);
+    fputc('\n', stderr);
+    socketExit();
+    romfsExit();
+    fflush(NULL);
+    NX_CloseLog();
+    return code;
 }
 
 int main(int argc, char **argv) {
@@ -121,8 +134,8 @@ int main(int argc, char **argv) {
     chdir("sdmc:/"); /* before any path without a device */
     mkdir("/switch", 0777), mkdir(NX_ROOT, 0777), mkdir(NX_ROOT "/save", 0777), mkdir(NX_ROOT "/game", 0777);
     if (Exists(NX_ROOT "/reforged.log")) remove(NX_ROOT "/reforged-previous.log"), rename(NX_ROOT "/reforged.log", NX_ROOT "/reforged-previous.log");
-    if (freopen(NX_ROOT "/reforged.log", "w", stderr)) {
-        setvbuf(stderr, NULL, _IOLBF, 4096); /* a line is on the card before the next one starts */
+    if (NX_OpenLog(NX_ROOT "/reforged.log") && freopen("log:", "w", stderr)) {
+        setvbuf(stderr, NULL, _IOLBF, 4096);
         dup2(fileno(stderr), STDOUT_FILENO);
         setvbuf(stdout, NULL, _IOLBF, 4096);
     }
@@ -132,18 +145,18 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[nx] Reforged NX, applet type %d, core mask %#llx, memory %llu MiB\n", (int)appletGetAppletType(),
             (unsigned long long)cores, (unsigned long long)(total >> 20));
     Result const files = romfsInit();
-    if (R_FAILED(files)) { ShowProblem("The program file is damaged.", "Its built-in files could not be opened. Copy reforged.nro again."); return 1; }
+    if (R_FAILED(files)) { ShowProblem("The program file is damaged.", "Its built-in files could not be opened. Copy reforged.nro again."); return End(1); }
     if (R_FAILED(socketInitializeDefault())) fprintf(stderr, "[nx] no sockets: network games are unavailable\n");
     if (total >> 20 < NX_MIN_MEMORY) {
         ShowProblem("There is too little memory in this mode.",
                     "Start the homebrew menu from a game and not from the album: hold R while you open the game.");
-        return 1;
+        return End(1);
     }
     if (!Exists(NX_ROOT "/game/Data") && !Exists(NX_ROOT "/game/War3.mpq") && !Exists(NX_ROOT "/game/war3.mpq")) {
         ShowProblem("Warcraft III was not found.",
                     "Copy the Warcraft III folder's contents (Data, .build.info and the rest) to\n\n"
                     "SD card: /switch/reforged-nx/game");
-        return 1;
+        return End(1);
     }
     WriteFirstConfig();
     testing = PrepareTest();
@@ -157,19 +170,19 @@ int main(int argc, char **argv) {
 
     game_running = true;
     int const failed = NX_StartThread(&game_thread, NX_GAME_STACK, RunGame, NULL);
-    if (failed) { ShowProblem("The game could not start.", strerror(failed)); return 1; }
+    if (failed) { ShowProblem("The game could not start.", strerror(failed)); return End(1); }
     int waited = 0;
     while (!atomic_load(&game_done)) {
         if (!atomic_load(&nx_quit) && !appletMainLoop()) atomic_store(&nx_quit, true);
         else atomic_store(&nx_focus, appletGetFocusState() == AppletFocusState_InFocus);
-        if (atomic_load(&nx_quit) && ++waited > 250) { fprintf(stderr, "[nx] the game did not end in 5 s\n"); break; }
+        if (atomic_load(&nx_quit) && ++waited > 250) { /* the system closes the program: nothing goes on after it */
+            fprintf(stderr, "[nx] the game did not end in 5 s\n");
+            NX_CloseLog();
+            svcExitProcess();
+        }
         svcSleepThread(20000000);
     }
-    fprintf(stderr, "[nx] ended with %d\n", game_code);
-    NX_PauseOtherThreads();
-    fflush(NULL);
+    pthread_join(game_thread, NULL);
     if (game_code) ShowProblem("The game stopped because of an error.", "The last lines of /switch/reforged-nx/reforged.log say which.");
-    romfsExit();
-    socketExit();
-    return game_code;
+    return End(game_code);
 }

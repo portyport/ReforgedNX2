@@ -1619,12 +1619,28 @@ static handle_t FS_ReadFileLayered(cstring_t filename, uint32_t *size, bool over
 
 void FS_SetOverlay(fsOverlay_t read, void *user) { fs_overlay.read = read, fs_overlay.user = user; }
 
+/* What each thread read since it last asked: a file read by the one that draws is a frame's hitch. */
+static _Thread_local struct {
+    uint32_t count;
+    char last[96];
+} fs_reads;
+
+uint32_t FS_TakeReads(char last[96]) {
+    uint32_t const count = fs_reads.count;
+    memcpy(last, fs_reads.last, sizeof(fs_reads.last));
+    fs_reads.count = 0;
+    return count;
+}
+
 /* The overlay's bytes are the caller's to keep: they are copied, with the terminator every read buffer has, so the
  * buffer goes back through FS_FreeFile as any other. */
 handle_t FS_ReadFile(cstring_t filename, uint32_t *size) {
     void const *data;
-    if (!fs_overlay.read || !fs_overlay.read(filename, &data, size, fs_overlay.user))
+    if (!fs_overlay.read || !fs_overlay.read(filename, &data, size, fs_overlay.user)) {
+        fs_reads.count++;
+        snprintf(fs_reads.last, sizeof(fs_reads.last), "%s", filename);
         return FS_ReadFileLayered(filename, size, true);
+    }
     string_t buffer = MemAlloc(*size + 1);
     if (!buffer) return fprintf(stderr, "FS_ReadFile: out of memory for %s (%u bytes)\n", filename, *size), NULL;
     memcpy(buffer, data, *size), buffer[*size] = '\0';

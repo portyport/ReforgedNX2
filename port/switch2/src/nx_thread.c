@@ -2,7 +2,7 @@
 #include "nx.h"
 #include <time.h>
 
-#define NX_THREADS 128 // threads alive at once that the program's end can pause
+#define NX_THREADS 128 // threads alive at once that the program's end can wait for
 
 struct SDL_mutex { pthread_mutex_t lock; };
 struct SDL_cond { pthread_cond_t cond; };
@@ -65,13 +65,23 @@ int __wrap_pthread_create(pthread_t *out, pthread_attr_t const *attr, void *(*ru
     return attr ? StartWith(out, attr, run, arg) : NX_StartThread(out, 1u << 20, run, arg);
 }
 
-/* The program that started this one goes on in the same process, so nothing of ours may still run then. */
-void NX_PauseOtherThreads(void) {
-    Handle const self = threadGetCurHandle();
-    mutexLock(&thread_lock);
-    for (int i = 0; i < NX_THREADS; i++)
-        if (thread_handles[i] != INVALID_HANDLE && thread_handles[i] != self) svcSetThreadActivity(thread_handles[i], ThreadActivity_Paused);
-    mutexUnlock(&thread_lock);
+void NX_LeaveThread(void) {
+    Remember(threadGetCurHandle(), INVALID_HANDLE);
+    pthread_exit(NULL);
+}
+
+/* The program that started this one goes on in the same process, with the same memory. A thread's stack is taken out of
+ * that memory until the thread has ended, and libounce gives back only such at the program's end: a thread that was
+ * paused instead left a hole, and the homebrew menu ended in it each time the game was closed. */
+int NX_WaitForThreads(int but, int ms) {
+    for (int left;; ms -= 10) {
+        left = -but;
+        mutexLock(&thread_lock);
+        for (int i = 0; i < NX_THREADS; i++) left += thread_handles[i] != INVALID_HANDLE;
+        mutexUnlock(&thread_lock);
+        if (left <= 0 || ms <= 0) return left;
+        svcSleepThread(10000000);
+    }
 }
 
 static void *RunSDLThread(void *arg) {

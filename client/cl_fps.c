@@ -39,17 +39,32 @@ static struct {
 void CL_CountLogic(double ms) { logic.sum += ms, logic.last = ms, logic.longest = MAX(logic.longest, ms), logic.count++; }
 
 /* What the client does between two pictures, job by job: a slow frame's line in the log names the longest. */
+typedef struct {
+    char const *name;
+    uint32_t message, reads;
+    uint64_t ticks;
+    double logic_ms;
+    char read[96];
+} fpsPass_t;
 static struct {
-    char const *name, *longest_name;
-    uint32_t message, longest_message;
-    uint64_t start, longest;
+    char const *name;
+    uint32_t message;
+    uint64_t start;
+    fpsPass_t now, last; /* `last`: the pass whose time SCR_DrawFPS is given, one behind the jobs that are running */
 } stage;
 
 void CL_Stage(char const *name, uint32_t message) {
     uint64_t const now = SDL_GetPerformanceCounter();
-    if (stage.name && now - stage.start > stage.longest)
-        stage.longest = now - stage.start, stage.longest_name = stage.name, stage.longest_message = stage.message;
+    if (stage.name && now - stage.start > stage.now.ticks)
+        stage.now.ticks = now - stage.start, stage.now.name = stage.name, stage.now.message = stage.message;
     stage.name = name, stage.message = message, stage.start = now;
+}
+
+void CL_StagesDone(void) {
+    stage.now.logic_ms = Com_ServerWorkerWaited();
+    stage.now.reads = FS_TakeReads(stage.now.read);
+    stage.last = stage.now;
+    stage.now = (fpsPass_t){0};
 }
 
 static void SCR_LogParts(char const *what, double const *sum, frameStats_t const *stats, uint32_t frames) {
@@ -66,9 +81,11 @@ static void SCR_LogSlow(uint32_t msec, frameStats_t const *stats) {
     if (stats->loads) fprintf(stderr, " (the last: %s)", stats->loaded);
     for (uint32_t i = 0; i < stats->num_parts; i++)
         if (stats->part_ms[i] >= 2) fprintf(stderr, ", %s %.1f", stats->part_names[i], stats->part_ms[i]);
-    if (stage.longest_name)
-        fprintf(stderr, "; the client's longest job: %s %u, %.1f ms, and %.1f ms for the logic", stage.longest_name, (unsigned)stage.longest_message,
-                1000.0 * (double)stage.longest / (double)SDL_GetPerformanceFrequency(), Com_ServerWorkerWaited());
+    fpsPass_t const *pass = &stage.last;
+    if (pass->name)
+        fprintf(stderr, "; the client's longest job: %s %u, %.1f ms, and %.1f ms for the logic", pass->name, (unsigned)pass->message,
+                1000.0 * (double)pass->ticks / (double)SDL_GetPerformanceFrequency(), pass->logic_ms);
+    if (pass->reads) fprintf(stderr, "; it read %u files (the last: %s)", (unsigned)pass->reads, pass->read);
     fputc('\n', stderr);
 }
 
@@ -108,8 +125,6 @@ void SCR_DrawFPS(uint32_t msec) {
     static fpsSample_t sample, pending;
     int const mode = Cvar_Integer("scr_showfps", 0);
     SCR_LogFPS(msec);
-    stage.longest = 0, stage.longest_name = NULL;
-    Com_ServerWorkerWaited();
     if (mode < 1 || mode > 3) {
         sample = pending = (fpsSample_t){0};
         return;

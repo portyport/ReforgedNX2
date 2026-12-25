@@ -68,6 +68,7 @@ model_t *R_RegisterLoadedModelEntry(cstring_t modelFilename, cstring_t resolvedP
 /* Game-renderer two-stage model hooks (implemented in games/<game>/renderer/). */
 decodedModel_t *R_DecodeModel(cstring_t modelFilename, assetScopeSnapshot_t const *scope, bool optional);
 model_t *R_FinalizeDecodedModel(decodedModel_t *decoded, string_t resolvedPath, uint32_t resolvedPathSize);
+bool R_StepDecodedModel(decodedModel_t *decoded); /* one texture of it on the main thread; false: none is left */
 void R_FreeDecodedModel(decodedModel_t *decoded);
 
 /* Any other work for the pool, done before the loads that wait. The owner keeps the struct in place and asks for its end;

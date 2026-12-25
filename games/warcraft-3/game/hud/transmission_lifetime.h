@@ -5,5 +5,6 @@
 
 bool UI_UpdateTransmissionLifetime(gameClient_t *client, uint32_t paused_ms);
 void UI_EndTransmission(gameClient_t *client);
+void UI_SetSpokenText(gameClient_t *client, cstring_t text);
 
 #endif

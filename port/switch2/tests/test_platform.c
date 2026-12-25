@@ -2,6 +2,7 @@
 #include "../src/nx_posix.c"
 #include "../src/nx_audio.c"
 #include "../src/nx_input.c"
+#include "../src/nx_log.c"
 
 static int failed, checked;
 #define CHECK(x) (checked++, (x) ? (void)0 : (void)(failed++, printf("line %d: %s\n", __LINE__, #x)))
@@ -15,6 +16,36 @@ int SDL_SetError(char const *text, ...) { (void)text; return -1; }
 void NX_WindowSize(int *w, int *h) { *w = 1280, *h = 720; }
 void NX_RunKeyboard(void) {}
 int NX_StartThread(pthread_t *out, size_t stack, void *(*run)(void *), void *arg) { (void)stack; return pthread_create(out, NULL, run, arg); }
+
+/* ---- the log ---- */
+
+int AddDevice(devoptab_t const *added) { return added == &device ? 5 : -1; }
+
+/* More than fits at once, from two threads: every line is in the file, whole and in its thread's order. */
+static void *Talk(void *who) {
+    char line[64];
+    for (int i = 0; i < 9000; i++)
+        TakeText(NULL, NULL, line, (size_t)snprintf(line, sizeof(line), "%c a line of the log that is %d\n", *(char *)who, i));
+    return NULL;
+}
+static void TestLog(char const *root) {
+    char path[NX_PATH], line[64], who;
+    int next[2] = { 0 }, at;
+    bool good = true;
+    pthread_t other;
+    snprintf(path, sizeof(path), "%s/test.log", root);
+    CHECK(NX_OpenLog(path) && !pthread_create(&other, NULL, Talk, "b"));
+    Talk("a");
+    pthread_join(other, NULL);
+    NX_CloseLog();
+    CHECK(TakeText(NULL, NULL, "late", 4) == 4); /* neither waits nor is written */
+    FILE *file = fopen(path, "rb");
+    CHECK(file != NULL);
+    while (file && fgets(line, sizeof(line), file))
+        good &= sscanf(line, "%c a line of the log that is %d", &who, &at) == 2 && (who == 'a' || who == 'b') && at == next[who - 'a']++;
+    if (file) fclose(file);
+    CHECK(good && next[0] == 9000 && next[1] == 9000);
+}
 
 /* ---- files ---- */
 
@@ -184,7 +215,7 @@ static void TestInput(void) {
 }
 
 int main(int argc, char **argv) {
-    TestFiles(argc > 1 ? argv[1] : "."), TestSound(), TestInput();
+    TestFiles(argc > 1 ? argv[1] : "."), TestSound(), TestInput(), TestLog(argc > 1 ? argv[1] : ".");
     printf("%d of %d checks passed\n", checked - failed, checked);
     return failed != 0;
 }

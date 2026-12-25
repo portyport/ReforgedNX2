@@ -1,4 +1,4 @@
-/* As much of libounce as nx_posix.c, nx_audio.c and nx_input.c need to run on a PC, for port/switch2/tests/run.sh. */
+/* As much of libounce as nx_posix.c, nx_audio.c, nx_input.c and nx_log.c need to run on a PC, for port/switch2/tests/run.sh. */
 #pragma once
 #include <pthread.h>
 #include <stdbool.h>
@@ -15,6 +15,9 @@ typedef u32 Result; typedef u32 Handle;
 typedef pthread_mutex_t Mutex; /* all zero is a free one here too */
 static inline void mutexLock(Mutex *m) { pthread_mutex_lock(m); }
 static inline void mutexUnlock(Mutex *m) { pthread_mutex_unlock(m); }
+typedef pthread_cond_t CondVar;
+static inline Result condvarWait(CondVar *c, Mutex *m) { return (Result)pthread_cond_wait(c, m); }
+static inline Result condvarWakeAll(CondVar *c) { return (Result)pthread_cond_broadcast(c); }
 static inline void randomGet(void *out, size_t n) { for (size_t i = 0; i < n; i++) ((u8 *)out)[i] = (u8)(i * 37 + 11); }
 static inline void svcSleepThread(s64 ns) { nanosleep(&(struct timespec){ ns / 1000000000, ns % 1000000000 }, NULL); }
 static inline Result svcSetThreadPriority(Handle h, u32 p) { (void)h, (void)p; return 0; }

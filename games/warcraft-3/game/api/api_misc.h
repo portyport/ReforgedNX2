@@ -2248,7 +2248,7 @@ uint32_t SetCinematicScene(jass_t *j) {
     gameClient_t *gc = PLAYER_CLIENT(currentplayer);
     uint32_t now = G_Time();
     G_SetPlayerText(gc, PLAYERTEXT_SPEAKER, G_LevelString(speakerTitle));
-    G_SetPlayerText(gc, PLAYERTEXT_DIALOGUE, G_LevelString(text));
+    UI_SetSpokenText(gc, G_LevelString(text));
     /* Only gameplay transmissions are tutorial prompts; cutscene dialogue
      * belongs to the cinematic presentation and must not enter F12 history. */
     if (gc && gc->ps.client_ui_state == CLIENT_UI_GAME)

@@ -68,7 +68,7 @@ static void S_ReserveSoundEvents(void) {
                 (sound_event_count - sound_event_read) * sizeof(*sound_events));
         sound_event_count -= sound_event_read; sound_event_read = 0;
     }
-    size_t need = sound_event_count + 2 * S_MAX_CHANNELS + 3;
+    size_t need = sound_event_count + 2 * S_MAX_CHANNELS + S_MAX_LATER + 3;
     if (need > sound_event_capacity) {
         size_t capacity = MAX(need, sound_event_capacity * 2);
         void *events = realloc(sound_events, capacity * sizeof(*sound_events));
@@ -84,6 +84,11 @@ static void S_SoundEvent(soundPolicy_t const *policy, uint32_t event) {
         fprintf(stderr, "S_SoundEvent: missing notification reservation\n"); abort();
     }
     sound_events[sound_event_count++] = (soundEvent_t){policy->user, policy->request, event};
+}
+
+/* Under the mixer's lock: a sound that waited for its file is not to be heard. */
+static void S_Refuse(sLater_t const *later) {
+    if (later->has_policy) S_SoundEvent(&later->policy, SOUND_REJECTED);
 }
 
 bool S_PollSoundEvent(soundEvent_t *event) {
@@ -293,7 +298,7 @@ static sfxcache_t *S_LoadCodec(cstring_t path, uint8_t const *file, uint32_t siz
  * original audio backends read the header the same way. A RIFF/WAVE header selects S_LoadWav, a fLaC or OggS one
  * S_LoadCodec; anything else goes to minimp3, which finds the MPEG frame sync past ID3 tags and padding. S_LoadSfx
  * remembers a failure for the registration, so each failing file is reported once with its reason. */
-static sfxcache_t *S_ResampleLoad(char const *path) {
+sfxcache_t *S_ReadSound(cstring_t path) {
     uint32_t file_size = 0;
     sfxcache_t *sc;
     bool wav, codec;
@@ -374,13 +379,32 @@ static void S_InsertHash(uint32_t kit_id, cstring_t name) {
 /* Load (or return cached) PCM for a path-keyed sfx handle. */
 static sfxcache_t *S_LoadSfx(sfx_t *sfx) {
     if (!sfx || !sfx->path[0]) return NULL;
+    if (sfx->job) S_TakeRead(sfx, true);
     if (sfx->cache) return sfx->cache;
     if (sfx->load_attempted && sfx->load_attempt_sequence == s.registration_sequence) return NULL;
     sfx->load_attempted = true;
     sfx->load_attempt_sequence = s.registration_sequence;
-    sfx->cache = S_ResampleLoad(sfx->path);
+    sfx->cache = S_ReadSound(sfx->path);
     return sfx->cache;
 }
+
+/* False while the thread of s_behind.c has the file; what was not asked for yet goes there. */
+static bool S_IsRead(sfx_t *sfx) {
+    if (sfx->job) return S_TakeRead(sfx, false);
+    if (!s.reads_behind || s.registering || sfx->cache) return true;
+    if (sfx->load_attempted && sfx->load_attempt_sequence == s.registration_sequence) return true;
+    if (!S_ReadBehind(sfx)) return true;
+    sfx->load_attempted = true;
+    sfx->load_attempt_sequence = s.registration_sequence;
+    return false;
+}
+
+/* Before the table is given to other threads, or the files change that the thread reads. */
+static void S_FinishReading(void) {
+    FOR_LOOP(i, ARRAY_COUNT(s.known_sfx)) if (s.known_sfx[i].job) S_TakeRead(&s.known_sfx[i], true);
+}
+
+void S_ReadsBehind(void) { s.reads_behind = s.initialized; }
 
 static sfx_t *S_FindSfx(cstring_t path, bool create);
 
@@ -399,8 +423,8 @@ static cstring_t S_PickKitFile(sSoundKit_t const *k) {
     return k->files[count - 1];
 }
 
-/* Load (or return cached) PCM for one randomly chosen variant of a kit. */
-static sfxcache_t *S_LoadKit(sSoundKit_t *k) {
+/* One randomly chosen variant of a kit. */
+static sfx_t *S_KitSfx(sSoundKit_t *k) {
     cstring_t file = k && k->id ? S_PickKitFile(k) : NULL;
     char path[512];
     sfx_t *sfx;
@@ -412,7 +436,7 @@ static sfxcache_t *S_LoadKit(sSoundKit_t *k) {
         snprintf(path, sizeof(path), "%s", file);
     if (!(sfx = S_FindSfx(path, true))) return NULL;
     sfx->registration_sequence = s.registration_sequence;
-    return S_LoadSfx(sfx);
+    return sfx;
 }
 
 /* Find or create a path-keyed sfx handle (mirrors Q2 S_FindName); the table doubles when full. */
@@ -473,7 +497,7 @@ static void S_LoadUISoundsSlk(void) {
         uint32_t nfiles = 0;
 
         if (!row->name || !*row->name || !files || !*files || id >= S_MAX_KITS) continue;
-        /* S_LoadKit inserts its own separator between DirectoryBase and the file. */
+        /* S_KitSfx inserts its own separator between DirectoryBase and the file. */
         for (size_t len = dir ? strlen(dir) : 0; len && (dir[len - 1] == '\\' || dir[len - 1] == '/'); )
             dir[--len] = '\0';
         k = &s.kits[id];
@@ -505,6 +529,7 @@ void S_LoadSoundEntries(void) {
 void S_BeginRegistration(void) {
     static int classic; /* fs_classic_art when the cached sounds were read: another reads other files */
     int const now = Cvar_Integer("fs_classic_art", 0);
+    S_FinishReading();
     if (now != classic) FOR_LOOP(i, ARRAY_COUNT(s.known_sfx)) S_ForgetFile(s.known_sfx[i].path);
     classic = now;
     s.registration_sequence++;
@@ -528,6 +553,7 @@ static int S_LoadRegisteredWorker(void *next) {
  * reads only channels' caches, and the editor, whose FS overlay is single-threaded, never registers. The caller loads
  * too, so a platform without threads loads everything as before. */
 static void S_LoadRegistered(void) {
+    S_FinishReading();
     SDL_atomic_t next = { 0 };
     SDL_Thread *threads[S_LOAD_THREADS - 1];
     int const want = MIN(S_LOAD_THREADS, MAX(1, SDL_GetCPUCount())) - 1;
@@ -583,7 +609,10 @@ void S_EndRegistration(void) {
 
 void S_StopAllSounds(void) {
     if (!s.initialized) return;
+    S_FinishReading();
     S_Lock();
+    FOR_LOOP(i, s.num_later) S_Refuse(s.later + i);
+    s.num_later = 0;
     FOR_LOOP(ch, S_MAX_CHANNELS) S_EndChannel(ch);
     memset(s.channels, 0, sizeof(s.channels));
     S_ReverbSet(NULL); /* no tail into the next screen */
@@ -904,6 +933,7 @@ void S_Shutdown(void) {
 #else
     SDL_CloseAudioDevice(s.device);
 #endif
+    S_StopReading();
     FOR_LOOP(i, ARRAY_COUNT(s.known_sfx)) free(s.known_sfx[i].cache);
     free(s.known_sfx);
     FS_SLKFreeRows(s_slk_sound_schema, s.slk_rows, s.slk_row_count, sizeof(sSlkSound_t));
@@ -1035,6 +1065,52 @@ static bool S_StartSound(sfxcache_t *sc, float volume, vec2_t const *origin, boo
     return false;
 }
 
+/* A sound whose file is still being read is kept, and counts as started: true. */
+static bool S_StartSfx(sfx_t *sfx, float volume, vec2_t const *origin, bool is_positional, int channel, float attenuation,
+                       float timeofs, soundPolicy_t const *policy, soundBus_t bus, soundPlayback_t const *playback) {
+    if (!sfx) return false;
+    if (S_IsRead(sfx))
+        return S_StartSound(S_LoadSfx(sfx), volume, origin, is_positional, channel, attenuation, timeofs, policy, bus, playback);
+    if (s.num_later == S_MAX_LATER) return false;
+    sLater_t *const later = s.later + s.num_later++;
+    *later = (sLater_t){ .origin = origin ? *origin : (vec2_t){0}, .has_origin = origin, .is_positional = is_positional,
+                         .volume = volume, .attenuation = attenuation, .timeofs = timeofs, .channel = channel, .bus = bus,
+                         .seek_ms = -1, .asked = SDL_GetTicks(), .has_policy = policy, .has_playback = playback };
+    memcpy(later->path, sfx->path, sizeof(later->path));
+    if (policy) later->policy = *policy;
+    if (playback) later->playback = *playback;
+    return true;
+}
+
+static void S_StartLater(sLater_t const *later, sfx_t *sfx) {
+    soundPolicy_t const *const policy = later->has_policy ? &later->policy : NULL;
+    float const waited = (float)(SDL_GetTicks() - later->asked) / 1000;
+    bool const muted = policy && (policy->flags & s.muted_flags);
+    if (policy && policy->request) S_ReserveSoundEvents();
+    if (sfx && !muted && S_StartSound(S_LoadSfx(sfx), later->volume, later->has_origin ? &later->origin : NULL, later->is_positional,
+                     later->channel, later->attenuation, MAX(0, later->timeofs - waited), policy, later->bus,
+                     later->has_playback ? &later->playback : NULL)) {
+        if (later->seek_ms >= 0) S_SeekPlayback(later->playback.group, later->playback.sequence, later->seek_ms);
+        return;
+    }
+    S_Lock();
+    S_Refuse(later);
+    S_Unlock();
+}
+
+void S_Frame(void) {
+    uint32_t const count = s.num_later;
+    uint32_t left = 0;
+    if (!s.initialized || !count) return;
+    s.num_later = 0; /* what starts below looks at the ones that wait */
+    FOR_LOOP(i, count) {
+        sfx_t *const sfx = S_FindSfx(s.later[i].path, false);
+        if (!sfx || S_IsRead(sfx)) S_StartLater(s.later + i, sfx);
+        else s.later[left++] = s.later[i];
+    }
+    s.num_later = left;
+}
+
 /* =========================================================================
  * Public API
  * ========================================================================= */
@@ -1048,7 +1124,7 @@ static void S_PlayKitScaled(uint32_t kit_id, float scale) {
     if (k->id != kit_id) return;
     k->registration_sequence = s.registration_sequence;
     float const vol = (k->volume > 0.0f ? k->volume : 1.0f) * gain;
-    S_StartSound(S_LoadKit(k), vol, NULL, false, 0, DEFAULT_SOUND_PACKET_ATTENUATION, 0, NULL, S_BUS_INTERFACE, NULL);
+    S_StartSfx(S_KitSfx(k), vol, NULL, false, 0, DEFAULT_SOUND_PACKET_ATTENUATION, 0, NULL, S_BUS_INTERFACE, NULL);
 }
 
 void S_PlaySound(uint32_t kit_id) { S_PlayKitScaled(kit_id, 1.0f); }
@@ -1099,7 +1175,7 @@ void S_RegisterSound(cstring_t path) {
     sfx->registration_sequence = s.registration_sequence;
     /* Within a registration S_EndRegistration loads every named sound at once (S_LoadRegistered); a sound named
      * later, mid-game, loads here. */
-    if (!s.registering) S_LoadSfx(sfx);
+    if (!s.registering && S_IsRead(sfx)) S_LoadSfx(sfx);
 }
 
 /* Play a sound by raw MPQ-relative path at an explicit linear gain (0..1) — non-positional (voice, UI, JASS). */
@@ -1109,7 +1185,7 @@ void S_PlaySoundFileVolume(cstring_t path, float volume) {
     sfx_t *sfx = S_FindSfx(path, true);
     if (!sfx) return;
     sfx->registration_sequence = s.registration_sequence;
-    S_StartSound(S_LoadSfx(sfx), gain, NULL, false, 0, DEFAULT_SOUND_PACKET_ATTENUATION, 0, NULL, S_BUS_INTERFACE, NULL);
+    S_StartSfx(sfx, gain, NULL, false, 0, DEFAULT_SOUND_PACKET_ATTENUATION, 0, NULL, S_BUS_INTERFACE, NULL);
 }
 
 void S_PlaySoundFile(cstring_t path) { S_PlaySoundFileVolume(path, 1.0f); }
@@ -1120,6 +1196,7 @@ void S_PlaySoundFile(cstring_t path) { S_PlaySoundFileVolume(path, 1.0f); }
 void S_ForgetFile(cstring_t path) {
     sfx_t *sfx = path ? S_FindSfx(path, false) : NULL;
     if (!sfx) return;
+    if (sfx->job) S_TakeRead(sfx, true);
     if (s.initialized) S_Lock();
     FOR_LOOP(ch, S_MAX_CHANNELS)
         if (sfx->cache && s.channels[ch].sc == sfx->cache) S_EndChannel(ch), s.channels[ch].sc = NULL;
@@ -1133,7 +1210,7 @@ void S_PlaySoundAt(cstring_t path, vec2_t const *origin) {
     sfx_t *sfx = S_FindSfx(path, true);
     if (!sfx) return;
     sfx->registration_sequence = s.registration_sequence;
-    S_StartSound(S_LoadSfx(sfx), 1.0f, origin, true, 0, DEFAULT_SOUND_PACKET_ATTENUATION, 0, NULL, S_BUS_EFFECTS, NULL);
+    S_StartSfx(sfx, 1.0f, origin, true, 0, DEFAULT_SOUND_PACKET_ATTENUATION, 0, NULL, S_BUS_EFFECTS, NULL);
 }
 
 void S_PlaySoundPacket(cstring_t path, vec3_t const *origin, bool positioned, int channel, float volume,
@@ -1147,9 +1224,19 @@ static bool S_MatchesPlayback(int ch, uint32_t group, uint32_t sequence) {
            s.channels[ch].playback.sequence <= sequence;
 }
 
+static bool S_MatchesLater(sLater_t const *later, uint32_t group, uint32_t sequence) {
+    return later->has_playback && later->playback.group == group && later->playback.sequence <= sequence;
+}
+
 void S_StopPlayback(uint32_t group, uint32_t sequence, unsigned step_ms, uint8_t count, uint8_t const *gains) {
     if (!group || !sequence || count > SOUND_MAX_FADE_STEPS || (count && (!step_ms || !gains))) return;
     S_Lock();
+    uint32_t left = 0;
+    FOR_LOOP(i, s.num_later) {
+        if (S_MatchesLater(s.later + i, group, sequence)) S_Refuse(s.later + i);
+        else s.later[left++] = s.later[i];
+    }
+    s.num_later = left;
     FOR_LOOP(ch, S_MAX_CHANNELS) {
         if (!S_MatchesPlayback(ch, group, sequence)) continue;
         if (!count || s.channels[ch].delay) {
@@ -1181,6 +1268,7 @@ float S_PlayedSeconds(cstring_t path) {
 
 void S_SetPlaybackRate(uint32_t group, uint32_t sequence, float rate) {
     if (!group || !sequence || !isfinite(rate) || rate <= 0) return;
+    FOR_LOOP(i, s.num_later) if (S_MatchesLater(s.later + i, group, sequence)) s.later[i].playback.rate = rate;
     S_Lock();
     FOR_LOOP(ch, S_MAX_CHANNELS) {
         if (S_MatchesPlayback(ch, group, sequence)) s.channels[ch].playback.rate = rate;
@@ -1190,6 +1278,8 @@ void S_SetPlaybackRate(uint32_t group, uint32_t sequence, float rate) {
 
 void S_SeekPlayback(uint32_t group, uint32_t sequence, int32_t position_ms) {
     if (!group || !sequence || position_ms < 0) return;
+    FOR_LOOP(i, s.num_later)
+        if (S_MatchesLater(s.later + i, group, sequence) && s.later[i].playback.sequence == sequence) s.later[i].seek_ms = position_ms;
     /* The cache is resampled to 44100 Hz. Rate scales playback, not the source position. */
     double const pos = (double)position_ms * 44100 / 1000;
     S_Lock();
@@ -1216,6 +1306,7 @@ void S_UpdateLoopingSound(uint32_t entity, cstring_t path, vec2_t const *origin,
     sfx = S_FindSfx(path, true);
     if (!sfx) return;
     sfx->registration_sequence = s.registration_sequence;
+    if (!S_IsRead(sfx)) return; /* the next snapshot asks again */
     sc = S_LoadSfx(sfx);
     if (!sc) return;
 
@@ -1444,7 +1535,7 @@ bool S_PlaySoundPlayback(cstring_t path, vec3_t const *origin, bool positioned, 
                      !isfinite(playback->rate) || playback->rate <= 0)) goto rejected;
     if (!(sfx = S_FindSfx(path, true))) goto rejected;
     sfx->registration_sequence = s.registration_sequence;
-    if (S_StartSound(S_LoadSfx(sfx), volume, positioned ? &(vec2_t){ origin->x, origin->y } : NULL,
+    if (S_StartSfx(sfx, volume, positioned ? &(vec2_t){ origin->x, origin->y } : NULL,
                      positioned, channel, attenuation, timeofs, policy,
                      policy ? S_PolicyBus(policy->flags) : S_BUS_EFFECTS, playback)) return true;
 rejected:

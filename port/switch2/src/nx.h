@@ -28,7 +28,12 @@ extern atomic_bool nx_focus; /* the program has the screen and the controllers *
 
 /* threads (nx_thread.c) */
 int NX_StartThread(pthread_t *out, size_t stack, void *(*run)(void *), void *arg);
-void NX_PauseOtherThreads(void);
+__attribute__((noreturn)) void NX_LeaveThread(void); /* ends the calling thread, however deep it is */
+int NX_WaitForThreads(int but, int ms); /* for all to end but so many, the main one not counted; how many more are left */
+
+/* the log (nx_log.c): what is written to "log:" */
+bool NX_OpenLog(char const *path);
+void NX_CloseLog(void);
 
 /* input (nx_input.c) */
 void NX_InitInput(void);

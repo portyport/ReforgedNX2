@@ -389,6 +389,8 @@ void CL_FramePrepare(uint32_t msec);
 void CL_FrameRender(uint32_t msec);
 void CL_CountLogic(double ms); /* what one frame of the local server took on its thread, for the frame rate's lines */
 void CL_Stage(char const *name, uint32_t message); /* the client begins a job; NULL: none */
+void CL_StagesDone(void); /* a pass of the main loop ends: its jobs are those of the frame the next one is told of */
+uint32_t FS_TakeReads(char last[96]); /* files this thread read since the last call */
 void CL_SendCameraPreference(void);
 void CL_SendUserText(void);
 void CL_SendUserinfo(bool begin);
@@ -398,6 +400,8 @@ void CL_Shutdown(void);
 /* Sound (sound/s_sound.c) */
 bool S_Init(void);
 void S_Shutdown(void);
+void S_ReadsBehind(void); /* from now on a sound that a running game first names is read on a thread of its own */
+void S_Frame(void);       /* starts the sounds that waited for their file */
 void S_PlaySound(uint32_t kit_id);
 void S_PlaySoundByName(cstring_t name);
 void S_StopAllSounds(void);

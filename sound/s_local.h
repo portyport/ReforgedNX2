@@ -42,10 +42,13 @@ typedef struct {
     short data[1];   /* S16 samples at 44100 Hz mono */
 } sfxcache_t;
 
+typedef struct sndJob_s sndJob_t;
+
 /* Path-keyed sound handle (mirrors Q2 sfx_t). */
 typedef struct {
     char         path[512];
     sfxcache_t  *cache;
+    sndJob_t    *job; /* its file is being read (s_behind.c) */
     int          registration_sequence;
     int          load_attempt_sequence;
     bool         load_attempted;
@@ -68,6 +71,21 @@ typedef struct sHashNode_s {
     uint32_t kit_id;
     struct sHashNode_s *next;
 } sHashNode_t;
+
+/* A sound asked for before its file was read: S_Frame starts it once it is. */
+#define S_MAX_LATER 64
+typedef struct {
+    char            path[512];
+    vec2_t          origin;
+    float           volume, attenuation, timeofs;
+    int             channel;
+    int32_t         seek_ms; /* below 0: from its start */
+    uint32_t        asked;   /* SDL_GetTicks */
+    soundBus_t      bus;
+    soundPolicy_t   policy;
+    soundPlayback_t playback;
+    bool            has_origin, is_positional, has_policy, has_playback;
+} sLater_t;
 
 typedef struct {
     /* Named sound kits (UISounds.slk rows) */
@@ -124,6 +142,9 @@ typedef struct {
     uint32_t loop_generation;
     uint64_t sound_serial;
     struct { uint32_t end; bool active; } user_cooldown[MAX_GAME_ENTITIES];
+    sLater_t later[S_MAX_LATER];
+    uint32_t num_later;
+    bool     reads_behind; /* S_ReadsBehind */
 
     /* Client-owned long-form PCM streams: stereo S16 at the mixer rate.
      * Keep movie and music lifetime independent so one presentation source
@@ -144,10 +165,16 @@ extern sState_t s;
 
 /* s_sound.c */
 uint8_t *S_ReadAudioFile(cstring_t path, uint32_t *size);
+sfxcache_t *S_ReadSound(cstring_t path); /* a whole file, decoded; on any thread */
 sfxcache_t *s_mp3_decode(uint8_t const *data, uint32_t size);
 /* A FLAC or Ogg Vorbis file, whole (s_audiofile.c). A damaged one plays up to the damage, with info->why set; NULL
  * when nothing of it plays. */
 sfxcache_t *S_DecodeCodec(uint8_t const *data, uint32_t size, audioInfo_t *info);
+/* s_behind.c */
+bool S_ReadBehind(sfx_t *sfx);
+bool S_TakeRead(sfx_t *sfx, bool wait);
+void S_StopReading(void);
+/* s_sound.c */
 void S_LoadSoundEntries(void);
 void S_BeginRegistration(void);
 void S_EndRegistration(void);

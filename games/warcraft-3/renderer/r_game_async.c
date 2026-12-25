@@ -171,6 +171,21 @@ void R_FreeDecodedModel(decodedModel_t *decoded) {
     free(decoded);
 }
 
+/* A Reforged unit has some eight large textures: all of them in one frame were 14 ms of it on a fast PC. They go into the
+ * cache one by one, and R_FinalizeDecodedModel finds them there. */
+bool R_StepDecodedModel(decodedModel_t *decoded) {
+    if (!decoded || !decoded->mdx) return false;
+    FOR_LOOP(i, decoded->textures ? decoded->num_textures : 0) {
+        if (!decoded->textures[i].active) continue;
+        bool const streamed = R_StreamLoads(true);
+        R_CommitDecodedTexture(decoded->mdx->textures[i].path, &decoded->textures[i].candidates, &decoded->textures[i].dec);
+        R_StreamLoads(streamed);
+        decoded->textures[i].active = false;
+        return true;
+    }
+    return R_StepDecodedModel(decoded->classic);
+}
+
 /* Main-thread finalize: uploads decoded textures & VBOs/VAOs to GL, prepares instancing, returns model_t. */
 model_t *R_FinalizeDecodedModel(decodedModel_t *decoded, string_t resolvedPath, uint32_t resolvedPathSize) {
     if (!decoded || !decoded->mdx) {

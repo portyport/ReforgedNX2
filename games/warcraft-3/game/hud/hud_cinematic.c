@@ -26,6 +26,30 @@
 #define WC3_MESSAGE_SECONDS_PER_CHAR 0.1f // seconds per character of the resolved text; retail's automatic duration
 #define WC3_MESSAGE_BASE_DURATION 3.0f // seconds; retail's automatic duration for an empty message
 
+/* The length of an acting note at `text`, or 0. Reforged's campaigns mark a line's mood for the speaker's face:
+ * "[Angry type=tt v1=4.0]...[/Angry]". Other brackets are the map's own words. */
+static size_t UI_ActingNote(cstring_t text) {
+    size_t const word = text[0] == '[' ? 1 + (text[1] == '/') : 0;
+    size_t const end = word + (word ? strspn(text + word, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") : 0);
+    if (end == word) return 0;
+    if (word == 2) return text[end] == ']' ? end + 1 : 0;
+    if (strncmp(text + end, " type=", 6)) return 0;
+    size_t const close = end + strcspn(text + end, "]");
+    return text[close] ? close + 1 : 0;
+}
+
+void UI_SetSpokenText(gameClient_t *client, cstring_t text) {
+    char said[sizeof(client->playerTextStorage[0][0])];
+    size_t length = 0;
+    while (text && *text && length + 1 < sizeof(said)) {
+        size_t const note = UI_ActingNote(text);
+        if (note) text += note;
+        else said[length++] = *text++;
+    }
+    said[length] = '\0';
+    G_SetPlayerText(client, PLAYERTEXT_DIALOGUE, said);
+}
+
 void UI_LoadHudCinematic(void) {
     if (hud.cinematic.CinematicPanel) return;
     CinematicPanel_Load(&hud.cinematic);

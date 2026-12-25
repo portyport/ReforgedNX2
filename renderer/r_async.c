@@ -333,7 +333,15 @@ bool R_QueueTextureLoad(cstring_t filename, void (*on_done)(texture_t *texture, 
     return true;
 }
 
-/* Upload ready decoded assets on the main thread, respecting budget_ms (>0) after at least one upload. */
+static bool R_StepModel(rAsyncJob_t *job) {
+    R_LoadBegins();
+    bool const stepped = R_StepDecodedModel(job->dec_model);
+    R_LoadEnds(job->filename);
+    return stepped;
+}
+
+/* Upload ready decoded assets on the main thread, respecting budget_ms (>0) after at least one upload. A model takes as
+ * many turns as it has textures, and is there after the last. */
 uint32_t R_PollAsyncLoads(double budget_ms) {
     uint32_t completed = 0;
     if (!r_async.initialized) return 0;
@@ -364,6 +372,11 @@ uint32_t R_PollAsyncLoads(double budget_ms) {
             void *ud = job->ud;
             free(job);
             if (cb) cb(tex, ud);
+        } else if (freq && job->dec_model && R_StepModel(job)) {
+            SDL_LockMutex(r_async.lock); /* first again: its other textures, or the rest of it */
+            if (!(job->next = r_async.ready_head)) r_async.ready_tail = job;
+            r_async.ready_head = job;
+            SDL_UnlockMutex(r_async.lock);
         } else {
             PATHSTR resolved = { 0 };
             R_LoadBegins();
