@@ -90,14 +90,6 @@ Pick one under Options, Video. These numbers are from playing campaign missions 
 
 If you change a setting yourself, the preset switches to **Custom**.
 
-## Where it's at
-
-You can play it. All nine campaigns are in, along with skirmish, custom maps, cutscenes, saving and sound, and it works in Classic, Reforged and Definitive Edition graphics.
-
-On a Switch 2 we've played missions from the Prologue, Human, Orc and Night Elf campaigns, some of them many times over while working on the frame rate. All the graphics presets were tried there too.
-
-The rest was tested on PC. A script has gone through every campaign mission, but it had to force the win on about 4 in 10 of them, so some could still be broken. If you get stuck in one, please [open an issue](https://github.com/portyport/ReforgedNX2/issues).
-
 ## Out of scope
 
 These aren't planned:
