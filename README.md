@@ -110,10 +110,10 @@ It plays like a mouse and keyboard. The left stick is the mouse pointer, A and B
 | **B** | Right click: move, attack, gather |
 | **X** | Cancel |
 | **Y** | Attack: then point at a target or the ground and press A |
-| D-pad left | Your town hall |
-| D-pad up | Your hero |
-| D-pad right | The last alert |
-| D-pad down | An idle worker |
+| D-pad left | Go to your town hall. Press again for the next one if you have several |
+| D-pad up | Select your first hero. Press twice quickly to go to them |
+| D-pad right | Go to the last alert, for example where you're being attacked |
+| D-pad down | Select an idle worker and go to them. Keep pressing for the others |
 | **L** (hold) | Same as Shift: queue up orders, or add units to the selection |
 | **R** (tap) | Switch to the next type of unit in your selection |
 | Press the left stick | Show life bars while held |
@@ -153,6 +153,8 @@ If the skill needs a target, point at it with the left stick and press A. B or X
 ### Building and menus
 
 When you open a menu like Build or a hero's skills, the D-pad moves between the choices, A picks one and B goes back. For a building, point at where you want it and press A.
+
+The D-pad also moves around the skill grid while the pointer is resting on it.
 
 The game menu, options and save screens work the same way. You can also use the pointer.
 
