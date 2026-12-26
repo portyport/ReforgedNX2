@@ -100,21 +100,68 @@ These aren't planned:
 
 ## Controls
 
+It plays like a mouse and keyboard. The left stick is the mouse pointer, A and B are the mouse buttons, and holding ZL, ZR or R gives the other buttons a second job.
+
 | Button | What it does |
 |---|---|
-| Left stick / right stick | Move the pointer / move the camera |
-| **A** / **B** | Left click (hold to drag a box) / right click (move, attack, gather) |
-| **X** / **Y** | Cancel / attack |
-| D-pad | Left: town hall. Up: hero. Right: last alert. Down: idle worker |
-| Hold **ZL** | Top row of the command card |
-| Hold **ZL + ZR** | Middle row |
-| Hold **ZR** | Bottom row, and items 1 to 4 on the D-pad |
-| Hold **R** + button | Control groups (hold the button to save one) |
-| **L** | Shift: queue orders, add to the selection |
-| **+** / **−** | Game menu (press it twice for cheats) / chat |
-| D-pad in menus | Move between buttons, sliders and lists |
+| Left stick | Move the pointer |
+| Right stick | Move the camera |
+| **A** | Left click: select, press buttons. Hold it and move the stick to drag a box around units |
+| **B** | Right click: move, attack, gather |
+| **X** | Cancel |
+| **Y** | Attack: then point at a target or the ground and press A |
+| D-pad left | Your town hall |
+| D-pad up | Your hero |
+| D-pad right | The last alert |
+| D-pad down | An idle worker |
+| **L** (hold) | Same as Shift: queue up orders, or add units to the selection |
+| **R** (tap) | Switch to the next type of unit in your selection |
+| Press the left stick | Show life bars while held |
+| Press the right stick | Learn hero skills |
+| **+** | Game menu. Press it twice quickly for cheats (single-player only) |
+| **−** | Chat |
+| **+** and **−** together | Quit the game |
 
-While you hold ZL, ZR or R, the button for each command is shown on screen.
+### Skills and items
+
+The command card is the 4 by 3 grid of skills at the bottom right. Each row has its own trigger, and the buttons follow the skills from left to right.
+
+| Hold | 1st | 2nd | 3rd | 4th |
+|---|---|---|---|---|
+| **ZL**: top row | D-pad left | D-pad right | Y | A |
+| **ZL + ZR**: middle row | D-pad left | D-pad right | Y | A |
+| **ZR**: bottom row | Y | X | B | A |
+
+The rest of the buttons cover your items and other heroes:
+
+| Hold | Button | What it does |
+|---|---|---|
+| **ZR** | D-pad up, right, left, down | Items 1, 2, 3, 4 |
+| **ZL** | D-pad down, B | Items 5, 6 |
+| **ZL** | D-pad up, X | Heroes 2, 3 |
+| **ZL** | Right stick | Zoom in and out. Press the stick to reset it |
+
+You don't have to memorise this. While you hold a trigger, the game shows the right button on each skill and item.
+
+* **To see what a skill does,** keep its button held. It's highlighted and its description pops up.
+* **To use it,** let go of the button. A quick tap works too.
+* **To cancel,** let go of ZL or ZR first and keep the skill's button held for a moment.
+
+If the skill needs a target, point at it with the left stick and press A. B or X cancels.
+
+### Building and menus
+
+When you open a menu like Build or a hero's skills, the D-pad moves between the choices, A picks one and B goes back. For a building, point at where you want it and press A.
+
+The game menu, options and save screens work the same way. You can also use the pointer.
+
+### Control groups
+
+Hold **R** to use the eight control groups. Tap a group's button to select it, or hold the button for half a second to save your current units to it.
+
+| Group | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| **R** + | D-pad left | D-pad up | D-pad right | D-pad down | Y | X | A | B |
 
 ## Documentation
 

@@ -118,13 +118,42 @@ bool SCR_PadCardSecondary(void) {
     return true;
 }
 
+/* The skill or item whose button is held (cl_gamepad_peek.inc): it has the frame and the tooltip until that is let go. */
+static struct {
+    int slot;       /* of the command card, from 1 */
+    char click[16]; /* or an item's command */
+    bool seen;      /* it was in this draw, at: */
+    rect_t rect;
+} pad_peek;
+
+void SCR_PadPeek(cstring_t binding) {
+    memset(&pad_peek, 0, sizeof(pad_peek));
+    if (!binding) return;
+    if (sscanf(binding, "padslot %d", &pad_peek.slot) != 1 && !strncmp(binding, "cmd ", 4))
+        strlcpy(pad_peek.click, binding + 4, sizeof(pad_peek.click));
+}
+
+static bool SCR_PadPeeking(void) { return pad_peek.slot || *pad_peek.click; }
+static uint32_t SCR_PadFocusLayer(void) { return *pad_peek.click ? LAYER_INVENTORY : LAYER_COMMANDBAR; }
+
+static bool SCR_PadPeekFrame(uiFrame_t const *frame) {
+    if (!SCR_PadPeeking() || layout_current_window || layout_current_layer != SCR_PadFocusLayer() ||
+        frame->flags.type != FT_COMMANDBUTTON) return false;
+    return pad_peek.slot ? UI_CommandSlot(frame) == pad_peek.slot : frame->onclick && !strcmp(frame->onclick, pad_peek.click);
+}
+
 static void SCR_PadCardBegin(void) {
+    pad_peek.seen = false;
     pad_card.seen = 0;
     pad_card.seen_menu = false;
 }
 
 /* Disabled buttons count: their tooltips say what is missing. */
 static void SCR_PadCardCapture(uiFrame_t const *frame) {
+    if (SCR_PadPeekFrame(frame) && SCR_LayoutRect(frame) && SCR_LayoutContextFrameVisible(frame) && SCR_LayoutFrameRowsVisible(frame)) {
+        pad_peek.rect = SCR_HudRect(layout_current_layer, SCR_LayoutRect(frame));
+        pad_peek.seen = true;
+    }
     if (layout_current_window || layout_current_layer != LAYER_COMMANDBAR || frame->flags.type != FT_COMMANDBUTTON) return;
     int const slot = UI_CommandSlot(frame) - 1;
     rect_t const *rect = SCR_LayoutRect(frame);
@@ -137,10 +166,12 @@ static void SCR_PadCardCapture(uiFrame_t const *frame) {
 
 /* The tooltip follows the focus unless the pointer moved last and rests on a frame of its own. */
 static bool SCR_PadCardOwnsTooltip(void) {
+    if (SCR_PadPeeking()) return true;
     return SCR_PadCardActive() && CL_PadCardReady() && (pad_card.steered || !layout_hovered_number);
 }
 
 static bool SCR_PadCardFocused(uiFrame_t const *frame) {
+    if (SCR_PadPeeking()) return SCR_PadPeekFrame(frame);
     return !layout_current_window && layout_current_layer == LAYER_COMMANDBAR &&
            frame->flags.type == FT_COMMANDBUTTON && UI_CommandSlot(frame) == pad_card.slot + 1;
 }
@@ -158,8 +189,9 @@ static void SCR_PadCardDraw(void) {
     pad_card.mask = pad_card.seen;
     pad_card.menu = pad_card.seen_menu;
     SCR_PadCardSettle();
-    if (!SCR_PadCardActive() || !CL_PadCardReady() || !re.DrawFill) return;
-    rect_t box = pad_card.rects[pad_card.slot];
+    if (SCR_PadPeeking() ? !pad_peek.seen : !SCR_PadCardActive() || !CL_PadCardReady()) return;
+    if (!re.DrawFill) return;
+    rect_t box = SCR_PadPeeking() ? pad_peek.rect : pad_card.rects[pad_card.slot];
     float const line = box.h * 0.045f;
     /* A slow pulse finds the eye; a pressed button is steady and smaller, as under the mouse. */
     float const pulse = pad_card.pressed ? 0.0f : 0.5f + 0.5f * sinf(SDL_GetTicks() * 0.006f);

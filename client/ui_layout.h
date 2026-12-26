@@ -98,6 +98,9 @@ int CL_GamepadLabelStyle(void);      /* PAD_LABELS_* */
 uint32_t CL_GamepadHeldLayer(void);  /* the KEY_MOD_* column the held +padlayer buttons pick in a game, 0 for none */
 keyCode_t CL_GamepadCommandKey(cstring_t command, int *labels); /* the button whose binding is that, in the held layer */
 void SCR_GamepadPressSlot(int slot);
+cstring_t SCR_GamepadSlotClick(int slot); /* the command of the card's button there, disabled or not; "" without one */
+void SCR_PadPeek(cstring_t binding); /* frames what that binding presses, a "padslot N" or "cmd inventory N", and shows its
+                                      * tooltip; NULL ends it */
 void SCR_GamepadPressCommand(cstring_t name); /* the card's button "button <name>" */
 bool CL_PadCardReady(void); /* no other mode of the controller owns the D-pad */
 bool SCR_PadCardActive(void);

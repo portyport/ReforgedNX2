@@ -188,3 +188,81 @@ static void pad_layers_plus(void) {
     Cvar_Set("cl_gamepad_start_double_action", twice);
 }
 TEST(client_input, gamepad_plus_twice) { pad_layers_run(NULL, 0, pad_layers_plus); }
+
+/* A skill's button with a layer held shows the skill, and presses it only when it is let go. */
+static int pad_layers_sent(cstring_t want) {
+    char command[128];
+    int count = 0;
+    CL_Input();
+    while (cls.netchan.message.readcount < cls.netchan.message.cursize) {
+        MSG_ReadByte(&cls.netchan.message);
+        MSG_ReadString(&cls.netchan.message, command);
+        T_STREQ(command, want);
+        count++;
+    }
+    return count;
+}
+
+static void pad_layers_peek(void) {
+    pad_test_card(false, false);
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, true);
+    T_EQ(pad_layers_sent(""), 0);
+    T_EQ(pad_peeks[0].key, K_JOY_X);
+    T_STREQ(pad_peeks[0].click, "button first");
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, false);
+    T_EQ(pad_layers_sent("button first"), 1);
+    T_EQ(pad_peeks[0].key, 0);
+    /* The trigger a moment before the thumb: still meant. */
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, true);
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 0);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, false);
+    T_EQ(pad_layers_sent("button first"), 1);
+    /* The trigger let go and the button kept: thought better of it. */
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, true);
+    CL_Input();
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 0);
+    CL_Input();
+    T_EQ(pad_peeks[0].key, K_JOY_X);
+    CL_PadPeekFrame(pad_peeks[0].left_ms + PAD_PEEK_GRACE_MS);
+    T_EQ(pad_peeks[0].key, 0);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, false);
+    T_EQ(pad_layers_sent(""), 0);
+    /* Another skill took the place of the one that was looked at. */
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, true);
+    CL_Input();
+    pad_test_card(true, false);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, false);
+    T_EQ(pad_layers_sent(""), 0);
+    /* Two overlapping taps are two presses; a pad that goes away presses nothing. */
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, true);
+    pad_test_button(SDL_CONTROLLER_BUTTON_Y, true);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, false);
+    T_EQ(pad_layers_sent("button second"), 1);
+    T_EQ(pad_peeks[0].key, K_JOY_Y);
+    CL_GamepadReset();
+    T_EQ(pad_layers_sent(""), 0);
+    T_EQ(pad_peeks[0].key, 0);
+    /* Off: at once. */
+    Cvar_Set("cl_gamepad_peek", "0");
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 0);
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
+    pad_test_button(SDL_CONTROLLER_BUTTON_Y, false);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, true);
+    T_EQ(pad_layers_sent("button second"), 1);
+    pad_test_button(SDL_CONTROLLER_BUTTON_X, false);
+    T_EQ(pad_layers_sent(""), 0);
+    Cvar_Set("cl_gamepad_peek", "1");
+    pad_test_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 0);
+    CL_Input();
+    MemFree(cl.layout[LAYER_COMMANDBAR]);
+}
+
+TEST(client_input, gamepad_skill_shows_while_held_and_acts_when_let_go) {
+    static padLayerBind_t const binds[] = {
+        { K_JOY_LT, 0, "+padlayer 2" }, { K_JOY_X, KEY_MOD_CTRL, "padslot 10" }, { K_JOY_Y, KEY_MOD_CTRL, "padslot 10" },
+    };
+    pad_layers_run(binds, sizeof(binds) / sizeof(*binds), pad_layers_peek);
+}

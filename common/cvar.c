@@ -910,6 +910,8 @@ static void Cvar_InitOptions(void) {
     Cvar_GetD("cl_joycon_mouse_speed", "100",          CVAR_ARCHIVE | CVAR_UI, "its speed in percent, 25 to 400");
     Cvar_GetD("cl_gamepad_card",  "1",                 CVAR_ARCHIVE | CVAR_UI,
               "command card on the D-pad: 0=only after padcard, 1=its menus (Build, hero skills) too, 2=every card");
+    Cvar_GetD("cl_gamepad_peek",  "1",                 CVAR_ARCHIVE | CVAR_UI,
+              "1=a skill's or an item's button shows it while held and presses it when let go, 0=presses at once");
     Cvar_GetD("cl_classic_cursor", "0",             CVAR_ARCHIVE | CVAR_UI,
               "1=the Classic cursor under Reforged graphics, from the next map");
     Cvar_GetD("cl_text_language", "0",              CVAR_ARCHIVE | CVAR_UI,

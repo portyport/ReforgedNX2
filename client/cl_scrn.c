@@ -2139,7 +2139,7 @@ void SCR_LayoutDrawTooltip(uiFrame_t const *frame, rect_t const *scrn) {
     bool const card = SCR_PadCardOwnsTooltip();
     if (layout_hovered && !card) {
         if (!layout_current_window || layout_current != layout_hovered) return;
-    } else if (layout_current_window || layout_current_layer != (card ? LAYER_COMMANDBAR : layout_hovered_layer)) {
+    } else if (layout_current_window || layout_current_layer != (card ? SCR_PadFocusLayer() : layout_hovered_layer)) {
         return;
     } else {
         if (!frame->buffer.data || frame->buffer.size < sizeof(uiTooltip_t)) return;
@@ -2455,17 +2455,26 @@ static void SCR_GamepadCaptureFrame(uiFrame_t const *frame) {
 }
 
 /* Read the live layout like a keyboard hotkey. A selection change can replace it between draws. */
-void SCR_GamepadPressSlot(int slot) {
-    if (slot <= 0 || !SCR_LayoutLayerVisible(LAYER_COMMANDBAR) || !Cvar_Integer("r_hud", 1)) return;
+static uiFrame_t const *SCR_GamepadSlotButton(int slot, bool enabled) {
+    if (slot <= 0 || !SCR_LayoutLayerVisible(LAYER_COMMANDBAR) || !Cvar_Integer("r_hud", 1)) return NULL;
     SCR_ClearLayer(layout_layers[LAYER_COMMANDBAR], LAYER_COMMANDBAR);
     for (uint32_t i = SCR_NumFrames(); i > 0; i--) {
         uiFrame_t const *frame = SCR_Frame(i - 1);
-        if (!SCR_LayoutFrameHasClickCommand(frame) || frame->flags.type != FT_COMMANDBUTTON) continue;
-        if (UI_CommandSlot(frame) != slot || !SCR_LayoutContextFrameVisible(frame) || !SCR_LayoutFrameRowsVisible(frame))
-            continue;
-        SCR_LayoutSendFrameCommand(frame);
-        return;
+        if (!frame || frame->flags.type != FT_COMMANDBUTTON || (enabled && !SCR_LayoutFrameHasClickCommand(frame))) continue;
+        if (UI_CommandSlot(frame) == slot && SCR_LayoutContextFrameVisible(frame) && SCR_LayoutFrameRowsVisible(frame))
+            return frame;
     }
+    return NULL;
+}
+
+void SCR_GamepadPressSlot(int slot) {
+    uiFrame_t const *frame = SCR_GamepadSlotButton(slot, true);
+    if (frame) SCR_LayoutSendFrameCommand(frame);
+}
+
+cstring_t SCR_GamepadSlotClick(int slot) {
+    uiFrame_t const *frame = SCR_GamepadSlotButton(slot, false);
+    return frame && frame->onclick ? frame->onclick : "";
 }
 
 void SCR_GamepadPressCommand(cstring_t name) {

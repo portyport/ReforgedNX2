@@ -235,6 +235,8 @@ static void CL_PadCard_f(void) {
     if (!SCR_PadCardWant(false)) SCR_PadCardWant(true);
 }
 
+#include "cl_gamepad_peek.inc"
+
 static void CL_GamepadRunBound(int key, bool down, uint32_t time) {
     char cmd[CL_GAMEPAD_BIND_LEN + 32];
     char *held = gamepad_bind_held[key];
@@ -245,8 +247,8 @@ static void CL_GamepadRunBound(int key, bool down, uint32_t time) {
         strlcpy(held, binding, CL_GAMEPAD_BIND_LEN);
     }
     if (*held != '+') {
-        if (down) Cmd_ExecuteString(held);
-        else *held = '\0';
+        if (down ? !CL_PadPeekBegin(key) : CL_PadPeekEnd(key)) Cmd_ExecuteString(held);
+        if (!down) *held = '\0';
         return;
     }
     /* A paddle mirroring a face button can take over a hold. Only the first press and last release count. */
@@ -1600,6 +1602,7 @@ static void CL_GamepadFrame(float dt) {
 #endif
     CL_ScriptPadStick((vec2_t){ gamepad.lx, gamepad.ly });
     CL_PadLayersFrame();
+    CL_PadPeekFrame(SDL_GetTicks());
     if (gamepad.rt && !gamepad.start && CL_GameplayInputReady() && !CL_GamepadModal()) {
         uint32_t const now = SDL_GetTicks();
         uint32_t const hold_ms = (uint32_t)MAX(0, Cvar_Integer("cl_gamepad_group_hold_ms", 550));

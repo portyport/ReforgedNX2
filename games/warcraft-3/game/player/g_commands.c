@@ -1549,6 +1549,10 @@ bool G_CheatsEnabled(void) {
 
 static edict_t *G_GiveItem(edict_t *unit, uint32_t item_code) {
     edict_t *item = SP_SpawnAtLocation(item_code, unit->s.player, &unit->s.origin2);
+    if (item && !G_GetItem(item)) { /* the code of something else */
+        G_FreeEdict(item);
+        return NULL;
+    }
     if (!item || !G_PickupItem(unit, item)) {
         if (item) G_RemoveItem(item);
         return NULL;
