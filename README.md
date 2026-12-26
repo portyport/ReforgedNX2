@@ -104,11 +104,13 @@ It plays like a mouse and keyboard. The left stick is the mouse pointer, A and B
 
 | Button | What it does |
 |---|---|
-| Left stick | Move the pointer |
+| Left stick | Move the pointer. Push it to the edge of the screen to scroll the camera |
+| Left stick, pressed in | Show life bars while held |
 | Right stick | Move the camera |
-| **A** | Left click: select, press buttons. Hold it and move the stick to drag a box around units |
+| Right stick, pressed in | Learn hero skills |
+| **A** | Left click: select, press buttons. Hold it and move the stick to drag a box around units. Press it twice quickly on a unit to select all of that type on screen |
 | **B** | Right click: move, attack, gather |
-| **X** | Cancel |
+| **X** | Cancel. Also skips story scenes |
 | **Y** | Attack: then point at a target or the ground and press A |
 | D-pad left | Go to your town hall. Press again for the next one if you have several |
 | D-pad up | Select your first hero. Press twice quickly to go to them |
@@ -116,8 +118,6 @@ It plays like a mouse and keyboard. The left stick is the mouse pointer, A and B
 | D-pad down | Select an idle worker and go to them. Keep pressing for the others |
 | **L** (hold) | Same as Shift: queue up orders, or add units to the selection |
 | **R** (tap) | Switch to the next type of unit in your selection |
-| Press the left stick | Show life bars while held |
-| Press the right stick | Learn hero skills |
 | **+** | Game menu. Press it twice quickly for cheats (single-player only) |
 | **−** | Chat |
 | Hold **L** / **ZL** / **ZR**, then press **+** | Quests / allies / message log |
@@ -150,6 +150,8 @@ You don't have to memorise this. While you hold a trigger, the game shows the ri
 
 If the skill needs a target, point at it with the left stick and press A. B or X cancels.
 
+Some skills, like Heal, can cast on their own. Point at the skill in the grid and press B to turn that on or off.
+
 ### Building and menus
 
 When you open a menu like Build or a hero's skills, the D-pad moves between the choices, A picks one and B goes back. For a building, point at where you want it and press A.
@@ -160,11 +162,15 @@ The game menu, options and save screens work the same way. You can also use the 
 
 ### Control groups
 
-Hold **R** to use the eight control groups. Tap a group's button to select it, or hold the button for half a second to save your current units to it.
+Hold **R** to use the eight control groups. Tap a group's button to select it, or hold the button for half a second to save your current units to it. Tap it twice quickly to move the camera to the group.
 
 | Group | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
 | **R** + | D-pad left | D-pad up | D-pad right | D-pad down | Y | X | A | B |
+
+### Changing the layout
+
+This is the **Handheld** layout. To try **Standard** or **Classic**, or to change the pointer speed, go to Options, then Interface, and look for "Controller" on the last page.
 
 ## Documentation
 
