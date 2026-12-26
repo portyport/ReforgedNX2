@@ -5,6 +5,8 @@
 
 /* 3.0's CinematicPanel.fdf authors two letterboxes, and the graphics mode's files fit one of them. */
 void UI_SetCinematicLook(CinematicPanel_t *panel, bool modern, bool scene, bool portrait);
+/* Clear saved template geometry before UI_ClearTemplates() reuses the static frames[] slots. */
+void UI_ResetCinematicLook(void);
 /* The mounted files are the Reforged or Definitive ones. */
 bool UI_ModernArt(void);
 

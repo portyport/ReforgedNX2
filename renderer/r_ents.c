@@ -299,18 +299,50 @@ void R_DrawEntities(void) {
 }
 
 void R_DrawSplatRects(void) {
-    if (!tr.viewDef.num_splat_rects || !tr.viewDef.splat_rects) {
+    static renderSplatRect_t merged[MAX_RENDER_SPLAT_RECTS];
+    vec2_t const uv0 = { 0, 0 }, uv1 = { 1, 1 };
+    uint32_t const count = MIN(tr.viewDef.num_splat_rects, (uint32_t)MAX_RENDER_SPLAT_RECTS);
+    uint32_t num_merged = 0;
+
+    if (!count || !tr.viewDef.splat_rects) {
         return;
     }
 
+    /* Coalesce adjacent same-color placement grid cells into maximal rectangles
+     * (vertical runs first, then matching horizontal spans) so a 12x12 footprint
+     * submits a handful of terrain splats instead of 144 per-cell quads. */
+    uint32_t i = 0;
+    while (i < count) {
+        renderSplatRect_t run = tr.viewDef.splat_rects[i++];
+        if (run.maxs.x <= run.mins.x || run.maxs.y <= run.mins.y) continue;
+        while (i < count) {
+            renderSplatRect_t const *next = tr.viewDef.splat_rects + i;
+            if (next->mins.x != run.mins.x || next->maxs.x != run.maxs.x ||
+                next->mins.y != run.maxs.y ||
+                memcmp(&next->color, &run.color, sizeof(run.color)) != 0)
+                break;
+            run.maxs.y = next->maxs.y;
+            i++;
+        }
+        bool combined = false;
+        FOR_LOOP(p, num_merged) {
+            renderSplatRect_t *prev = merged + p;
+            if (prev->maxs.x == run.mins.x && prev->mins.y == run.mins.y &&
+                prev->maxs.y == run.maxs.y &&
+                memcmp(&prev->color, &run.color, sizeof(run.color)) == 0) {
+                prev->maxs.x = run.maxs.x;
+                combined = true;
+                break;
+            }
+        }
+        if (!combined) merged[num_merged++] = run;
+    }
+
     R_BeginSplatBatch(R_SPLAT_SHADER(&tr.shader_splat));
-    FOR_LOOP(i, tr.viewDef.num_splat_rects) {
-        renderSplatRect_t const *rect = tr.viewDef.splat_rects + i;
+    FOR_LOOP(m, num_merged) {
+        renderSplatRect_t const *rect = merged + m;
         box3_t bounds;
 
-        if (rect->maxs.x <= rect->mins.x || rect->maxs.y <= rect->mins.y) {
-            continue;
-        }
         if (!(tr.viewDef.rdflags & RDF_NOFRUSTUMCULL)) {
             bounds = (box3_t){
                 .min = { rect->mins.x, rect->mins.y, -4096.0f },
@@ -320,7 +352,9 @@ void R_DrawSplatRects(void) {
                 continue;
             }
         }
-        R_AddRectSplat(&rect->mins, &rect->maxs, tr.texture[TEX_WHITE], rect->color);
+        R_AddRectSplatUV(&MAKE(rectSplatParams_t, .mins = &rect->mins, .maxs = &rect->maxs,
+            .uv_mins = &uv0, .uv_maxs = &uv1, .texture = tr.texture[TEX_WHITE],
+            .shader = R_SPLAT_SHADER(&tr.shader_splat), .color = rect->color, .transient = true));
     }
     R_EndSplatBatch();
 }

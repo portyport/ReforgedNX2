@@ -81,6 +81,7 @@ static optionsLine_t const interface_lines[] = {
     OPT_LINE(OPTC_FADE, OPTF_CLASSIC),
     { OPTL_HEADING, "Quick Cast:" },
     OPT_LINE(OPTC_QUICK_CAST, 0),
+    OPT_LINE(OPTC_AUTO_AIM, 0),
     { OPTL_SHEET },
     { OPTL_HEADING, "Appearance:" },
     OPT_LINE(OPTC_HUD_SCALE, 0),

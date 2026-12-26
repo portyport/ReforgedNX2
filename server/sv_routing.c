@@ -20,6 +20,7 @@ static uint8_t dynamic_stamp_flags;
  * removed structure, and DotA 6.83c's set-up creates and removes 34 in one tick: rebuilding the four tables (16 MB on a
  * 256x256 map) every time was most of a 50-80 ms freeze (#1268). The one reader rebuilds them when it needs them. */
 static bool static_prefix_stale;
+static uint32_t static_prefix_dirty_y; /* lowest row changed since the last prefix rebuild */
 /* CM_BakeStaticObstacles' scratch list of the edicts it stamps after the walkable surfaces; grows to max_edicts. */
 static uint32_t *bake_blockers, bake_blocker_cap;
 
@@ -292,9 +293,12 @@ static void rebuild_static_obstacle_prefix(void) {
         return;
 
     /* Every entry past the first row and column is written below; those stay 0 from CM_SetupPathMap's allocation, so
-     * the memset of all four tables that came first here (a quarter of the rebuild's time) cleared nothing. */
+     * the memset of all four tables that came first here (a quarter of the rebuild's time) cleared nothing. Rows before
+     * static_prefix_dirty_y are unchanged since the last build. */
+    uint32_t const start_y = MIN(static_prefix_dirty_y, pathmap.height);
     static_prefix_stale = false;
-    FOR_LOOP(y, pathmap.height) {
+    static_prefix_dirty_y = pathmap.height;
+    for (uint32_t y = start_y; y < pathmap.height; y++) {
         uint32_t walk_row_sum = 0, fly_row_sum = 0, water_row_sum = 0, walk_water_row_sum = 0;
         FOR_LOOP(x, pathmap.width) {
             pathMapCell_t const *cell = &pathmap.original[x + y * pathmap.width];
@@ -373,6 +377,7 @@ void CM_SetupPathMap(uint32_t width, uint32_t height, uint8_t const *cells) {
     memset(pathmap.pathnodes, 0, n * sizeof(pathNode_t));
     memset(pathmap.approach_mask, 0, n);
     memset(pathmap.stamped, 0, n);
+    static_prefix_dirty_y = 0;
     rebuild_static_obstacle_prefix();
 
     heatmap_cache_invalidate();
@@ -611,9 +616,11 @@ static point2_t pathtex_transformed_point(pathTexPointParams_t const *params) {
 }
 
 /* Stamp a single entity's footprint into a pathmap byte array; walkable_surface is entity_is_live_walkable_surface,
- * asked once by the bake. */
-static void stamp_entity_obstacle(edict_t const *ent, pathMapCell_t *target, bool walkable_surface) {
+ * asked once by the bake. Returns true when at least one pathing cell changed, and writes the lowest changed row. */
+static bool stamp_entity_obstacle(edict_t const *ent, pathMapCell_t *target, bool walkable_surface, uint32_t *min_y) {
     point2_t p = LocationToPathMap(&ent->s.origin2);
+    bool changed = false;
+    uint32_t dirty_y = pathmap.height;
     if (ent->pathtex) {
         pathTex_t *pt = ent->pathtex;
         pathTexTransform_t const transform = CM_GetPathTexTransform(ent);
@@ -625,6 +632,7 @@ static void stamp_entity_obstacle(edict_t const *ent, pathMapCell_t *target, boo
                 int py = rp.y + p.y - transform.height / 2;
                 if (is_valid_point(px, py)) {
                     pathMapCell_t *cell = &target[px + py * pathmap.width];
+                    pathMapCell_t const before = *cell;
                     pathmap.stamped[px + py * pathmap.width] = 1;
                     uint8_t const blocked = pt->map[x + y * pt->width].b;
                     bool const blocks_fly = pathtex_pixel_blocks_fly(pt, (int)x, (int)y);
@@ -649,6 +657,10 @@ static void stamp_entity_obstacle(edict_t const *ent, pathMapCell_t *target, boo
                      * so a walkable, unbuildable ring (two texels round a Town Hall's centre) took a building
                      * flush against the centre; 1.29.2 refuses that placement (pathfinding.md). */
                     cell->nobuild |= pt->map[x + y * pt->width].r != 0;
+                    if (memcmp(&before, cell, sizeof(before)) != 0) {
+                        changed = true;
+                        if ((uint32_t)py < dirty_y) dirty_y = (uint32_t)py;
+                    }
                 }
             }
         }
@@ -659,12 +671,20 @@ static void stamp_entity_obstacle(edict_t const *ent, pathMapCell_t *target, boo
                 int px = (int)x + p.x - (int)radius;
                 int py = (int)y + p.y - (int)radius;
                 if (is_valid_point(px, py)) {
-                    target[px + py * pathmap.width].nowalk |= 1;
+                    pathMapCell_t *cell = &target[px + py * pathmap.width];
+                    pathMapCell_t const before = *cell;
+                    cell->nowalk |= 1;
                     pathmap.stamped[px + py * pathmap.width] = 1;
+                    if (memcmp(&before, cell, sizeof(before)) != 0) {
+                        changed = true;
+                        if ((uint32_t)py < dirty_y) dirty_y = (uint32_t)py;
+                    }
                 }
             }
         }
     }
+    if (min_y) *min_y = dirty_y;
+    return changed;
 }
 
 static bool entity_blocks_static_pathing(edict_t const *ent) {
@@ -702,12 +722,18 @@ static void routing_debug_pathtex(edict_t const *ent, point2_t p, pathTexTransfo
 }
 #endif
 
-/* What was worked out from pathmap.original before is out of date. */
-static void static_obstacles_changed(void) {
+/* What was worked out from pathmap.original before is out of date from row dirty_y onward. */
+static void static_obstacles_changed_from(uint32_t dirty_y) {
     if (pathmap.data) memcpy(pathmap.data, pathmap.original, pathmap.width * pathmap.height);
     dynamic_stamped = false;
+    if (!static_prefix_stale || dirty_y < static_prefix_dirty_y)
+        static_prefix_dirty_y = dirty_y;
     static_prefix_stale = true;
     heatmap_cache_invalidate(); /* the next build uses the updated original */
+}
+
+static void static_obstacles_changed(void) {
+    static_obstacles_changed_from(0);
 }
 
 /* Rebuild static obstacles from the terrain baseline (WPM plus script edits) whenever the
@@ -739,26 +765,26 @@ void CM_BakeStaticObstacles(void) {
             bake_blockers[blockers++] = i;
             continue;
         }
-        stamp_entity_obstacle(ent, pathmap.original, true);
+        stamp_entity_obstacle(ent, pathmap.original, true, NULL);
 #ifdef WC3_DEBUG_ROUTING
         pathTexTransform_t const transform = CM_GetPathTexTransform(ent);
         routing_debug_pathtex(ent, LocationToPathMap(&ent->s.origin2), &transform);
 #endif
     }
     FOR_LOOP(i, blockers)
-        stamp_entity_obstacle(EDICT_NUM(bake_blockers[i]), pathmap.original, false);
+        stamp_entity_obstacle(EDICT_NUM(bake_blockers[i]), pathmap.original, false, NULL);
     static_obstacles_changed();
 }
 
 /* Take in one new structure: what a whole bake would give, without stamping the level's thousands of trees again. A
  * blocker only ever adds to the map, in any order; a walkable surface may open it, and goes under the blockers. */
 void CM_AddStaticObstacle(edict_t const *ent) {
+    uint32_t dirty_y = pathmap.height;
     if (!pathmap.terrain || !pathmap.original) return;
-    if (entity_blocks_static_pathing(ent)) {
-        if (entity_is_live_walkable_surface(ent)) { CM_BakeStaticObstacles(); return; }
-        stamp_entity_obstacle(ent, pathmap.original, false);
-    }
-    static_obstacles_changed();
+    if (!entity_blocks_static_pathing(ent)) return;
+    if (entity_is_live_walkable_surface(ent)) { CM_BakeStaticObstacles(); return; }
+    if (stamp_entity_obstacle(ent, pathmap.original, false, &dirty_y))
+        static_obstacles_changed_from(dirty_y);
 }
 
 /* Take in one changed terrain cell. What a whole bake would give, without asking every entity again: a script that
@@ -768,6 +794,9 @@ void CM_BakeTerrainCell(int32_t cell) {
     if (pathmap.stamped[cell]) { CM_BakeStaticObstacles(); return; }
     pathmap.original[cell] = pathmap.data[cell] = pathmap.terrain[cell];
     dynamic_stamped = false;
+    uint32_t const row = (uint32_t)cell / pathmap.width;
+    if (!static_prefix_stale || row < static_prefix_dirty_y)
+        static_prefix_dirty_y = row;
     static_prefix_stale = true;
     heatmap_cache_invalidate();
 }

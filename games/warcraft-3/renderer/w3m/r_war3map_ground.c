@@ -1101,7 +1101,7 @@ static void R_GenerateSplatTiles(rectSplatParams_t const *params) {
      * smaller moving rectangles reuse corners within the current traversal. */
     size_t const tiles = (size_t)(x_end - x_start) * (size_t)(y_end - y_start);
     if (tiles <= SPLAT_CACHE_MAX_BAKE_TILES) {
-        splatGeometryCacheEntry_t *entry = R_SplatCacheLookup(params);
+        splatGeometryCacheEntry_t *entry = params->transient ? NULL : R_SplatCacheLookup(params);
         if (entry) {
             if (!entry->vertices && !entry->unavailable &&
                 !R_BakeSplatGeometry(params, x_start, y_start, x_end, y_end, entry))

@@ -4746,6 +4746,7 @@ bool G_PlayerPortraits(gameClient_t const *client);
 bool G_PlayerHeroBars(gameClient_t const *client);
 bool G_PlayerMovementSounds(gameClient_t const *client);
 bool G_PlayerSnapsOnDoubleClick(gameClient_t const *client);
+bool G_PlayerAutoAim(gameClient_t const *client);
 cstring_t G_PlayerMusic(gameClient_t const *client, cstring_t music_name);
 void G_MusicClearMap(void);
 void G_MusicPlay(cstring_t music_name, int32_t start_ms, int32_t fade_ms);

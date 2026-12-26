@@ -959,6 +959,9 @@ static void Cvar_InitOptions(void) {
     Cvar_GetD("cl_quick_cast",    "0",                 CVAR_ARCHIVE | CVAR_UI | CVAR_USERINFO,
               "1=a targeted spell's hotkey casts at the cursor; an area spell casts when the key is let go; "
               "a spell's own QuickCast in CustomKeys.txt (the Hotkeys page) comes first");
+    Cvar_GetD("cl_auto_aim",      "0",                 CVAR_ARCHIVE | CVAR_UI | CVAR_USERINFO,
+              "1=activating a targeted Hero attack ability auto-aims at the strongest nearby enemy, "
+              "and a Hero heal or shield ability auto-selects the most damaged nearby ally");
     Cvar_GetD("r_player_colors",  "0",                 CVAR_ARCHIVE | CVAR_UI,
               "player colour palette of tinted names and markers: 0=classic (1.29.2), 1=reforged; each player's own");
     Cvar_GetD("cl_game_timer",    "1",                 CVAR_ARCHIVE | CVAR_UI | CVAR_USERINFO,

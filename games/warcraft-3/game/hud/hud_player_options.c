@@ -8,7 +8,7 @@
 
 /* Bits are by game.clients index; each says the player turned something off, so a player never heard from has 3.0's
  * defaults. */
-static uint32_t no_hero_bars, no_portraits, no_movement_sounds, snap_worker;
+static uint32_t no_hero_bars, no_portraits, no_movement_sounds, snap_worker, auto_aim;
 static uint8_t music_choice[MAX_CLIENTS]; /* wc3MusicChoice_t */
 
 _Static_assert(MAX_CLIENTS <= 32, "one bit per client");
@@ -52,6 +52,9 @@ bool G_PlayerMovementSounds(gameClient_t const *client) { return option_on(no_mo
 bool G_PlayerSnapsOnDoubleClick(gameClient_t const *client) { /* off until the player turns it on */
     return option_client(client) < MAX_CLIENTS && !option_on(snap_worker, client);
 }
+bool G_PlayerAutoAim(gameClient_t const *client) { /* off until the player turns it on */
+    return option_client(client) < MAX_CLIENTS && !option_on(auto_aim, client);
+}
 
 /* The playlist that stands for a map's race music ("Music", as Blizzard.j's melee setup asks for it) for this player;
  * NULL to play what the map asked for. A map's own named tracks stay. */
@@ -69,6 +72,8 @@ bool G_SetPlayerOption(edict_t *ent, cstring_t name, int value) {
         option_bit(&no_portraits, index, !value);
     } else if (!strcmp(name, "cl_snap_worker")) {
         option_bit(&snap_worker, index, value != 0);
+    } else if (!strcmp(name, "cl_auto_aim")) {
+        option_bit(&auto_aim, index, value != 0);
     } else if (!strcmp(name, "cl_movement_sounds")) {
         option_bit(&no_movement_sounds, index, !value);
     } else if (!strcmp(name, "cl_music_choice")) {
@@ -111,6 +116,15 @@ TEST(wc3_player_options, snapping_to_a_worker_on_double_click_starts_off) {
     T_ASSERT(G_PlayerSnapsOnDoubleClick(ent.client) && !G_PlayerSnapsOnDoubleClick(&game.clients[0]));
     G_SetPlayerOption(&ent, "cl_snap_worker", 0);
     T_ASSERT(!G_PlayerSnapsOnDoubleClick(ent.client));
+}
+
+TEST(wc3_player_options, auto_aim_starts_off_and_toggles_per_player) {
+    edict_t ent = { .client = &game.clients[1] };
+    T_ASSERT(!G_PlayerAutoAim(ent.client));
+    T_ASSERT(G_SetPlayerOption(&ent, "cl_auto_aim", 1));
+    T_ASSERT(G_PlayerAutoAim(ent.client) && !G_PlayerAutoAim(&game.clients[0]));
+    G_SetPlayerOption(&ent, "cl_auto_aim", 0);
+    T_ASSERT(!G_PlayerAutoAim(ent.client));
 }
 
 TEST(wc3_player_options, the_music_choice_replaces_only_the_race_music) {

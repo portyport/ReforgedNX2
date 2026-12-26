@@ -1997,7 +1997,7 @@ static bool G_StartConstruction(edict_t *builder, edict_t *building, constructio
      * are excluded from the exit relocation: they may legally work from inside
      * their own footprint, and teleporting them to an exit ring produced a
      * visible horizontal jump at construction start. */
-    CM_BakeStaticObstacles();
+    CM_AddStaticObstacle(building);
     G_TeleportBuildingOccupants(building,
         (worker_inside || type == CONSTRUCTION_HUMAN) ? builder : NULL);
 
@@ -2382,7 +2382,7 @@ void G_CompleteConstruction(edict_t *building) {
 	/* A Birth construction site is walk-through in retail.  Its authored
 	 * footprint becomes a static route obstacle only when the building is
 	 * complete. */
-    CM_BakeStaticObstacles();
+    CM_AddStaticObstacle(building);
 	if (building->stand) building->stand(building);
     G_TeleportBuildingOccupants(building, hidden_construction_worker);
 #ifdef WC3_DEBUG_AI

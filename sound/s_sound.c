@@ -648,7 +648,7 @@ static void S_SpatializeChannel(int ch) {
     float dy   = s.channels[ch].origin.y - s.listener.origin.y;
     float dist = sqrtf(dx * dx + dy * dy);
 
-    if (dist >= S_CUTOFF_DIST) {
+    if (s.channels[ch].attenuation != 0.0f && dist >= S_CUTOFF_DIST) {
         s.channels[ch].leftvol = s.channels[ch].rightvol = 0.0f;
         return;
     }

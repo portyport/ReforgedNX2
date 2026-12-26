@@ -154,6 +154,8 @@ If the skill needs a target, point at it with the left stick and press A. B or X
 
 Some skills, like Heal, can cast on their own. Point at the skill in the grid and press B to turn that on or off.
 
+**Auto Aim** picks the target for your heroes' skills, so you don't have to point. Attack spells go to the strongest enemy nearby, and heals and shields go to the friend who needs them most. If there's nobody to aim at, you point as usual. It's off by default. To turn it on, go to Options, then Interface, page 3.
+
 ### Building and menus
 
 When you open a menu like Build or a hero's skills, the D-pad moves between the choices, A picks one and B goes back. For a building, point at where you want it and press A.

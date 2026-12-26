@@ -62,6 +62,7 @@ void UI_SetSpokenText(gameClient_t *client, cstring_t text) {
 
 void UI_LoadHudCinematic(void) {
     if (hud.cinematic.CinematicPanel) return;
+    UI_ResetCinematicLook();
     CinematicPanel_Load(&hud.cinematic);
     frameDef_t *const right = hud.cinematic.CinematicPanel ? UI_FindChildFrame(hud.cinematic.CinematicPanel, "CinematicPortraitRHSEquivalent") : NULL;
     frameDef_t *const shade = hud.cinematic.CinematicPanel ? UI_FindChildFrame(hud.cinematic.CinematicPanel, "HDCinematicBackground") : NULL;
@@ -523,12 +524,13 @@ void UI_WriteCinematicLayer(edict_t *ent) {
 
     /* Hide the whole scene panel only when there's nothing to show. */
     UI_SetHidden(hud.cinematic.CinematicScenePanel, !has_scene);
-    /* Hide portrait sub-frames individually when there's no portrait. */
+    /* Hide portrait and text sub-frames before UI_SetCinematicLook so it can re-anchor
+     * dialogue text when the speaker frame is hidden. */
     UI_SetHidden(hud.cinematic.CinematicPortraitBackground, !has_portrait);
     UI_SetHidden(hud.cinematic.CinematicPortrait, !has_portrait);
-    UI_SetCinematicLook(&hud.cinematic, UI_ModernArt(), has_scene, has_portrait);
     UI_SetHidden(hud.cinematic.CinematicSpeakerText, !has_speaker);
     UI_SetHidden(hud.cinematic.CinematicDialogueText, !has_dialogue);
+    UI_SetCinematicLook(&hud.cinematic, UI_ModernArt(), has_scene, has_portrait);
 
     if (has_portrait) {
         /* FT_PORTRAIT serialization reads Portrait.model; Texture.Image left the transmitted model at zero. */

@@ -217,6 +217,7 @@ typedef enum {
     OPTC_REDUCED_VIOLENCE,
     OPTC_CINEMATIC_PORTRAITS,
     OPTC_QUICK_CAST,
+    OPTC_AUTO_AIM,
     /* Multiplayer (docs/games/warcraft-3/ally-plans.md) */
     OPTC_ALLY_CURSORS,
     OPTC_ALLY_ORDERS,
@@ -318,6 +319,7 @@ static optionsControl_t const options_controls[OPTC_COUNT] = {
     [OPTC_FADE] = { "cl_fade_occluders", OPT_CHECK, 0, "OCCLUSION" },
     [OPTC_CINEMATIC_PORTRAITS] = { "cl_cinematic_portraits", OPT_CHECK, 1, "Portraits in cinematics" },
     [OPTC_QUICK_CAST] = { "cl_quick_cast", OPT_CHECK, 0, "Spell hotkeys cast at the cursor" }, /* issue #569 */
+    [OPTC_AUTO_AIM] = { "cl_auto_aim", OPT_CHECK, 0, "Auto Aim hero abilities" },
 
     [OPTC_ALLY_CURSORS] = { "cl_ally_cursors", OPT_CHECK, 1, "Their cursors" },
     [OPTC_ALLY_ORDERS] = { "cl_ally_orders", OPT_CHECK, 1, "Their next orders and buildings" },

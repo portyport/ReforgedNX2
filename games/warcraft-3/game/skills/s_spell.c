@@ -3992,6 +3992,206 @@ static void spell_arm_point_command(edict_t *clent, edict_t *caster, abilityitem
     }
 }
 
+/* ---- Hero Ability Auto Aim (cl_auto_aim) ---- */
+
+#define AUTO_AIM_MIN_RANGE 700.0f  // world units; short-range abilities still search nearby units
+#define AUTO_AIM_MAX_RANGE 1200.0f // world units; cap long/global abilities to nearby units
+#define AUTO_AIM_HEAL_SHARE 0.5f // of the heal, or of the friend's own life: what must be missing before a foe is spared
+
+typedef enum {
+    AUTO_AIM_NONE,
+    AUTO_AIM_ATTACK,
+    AUTO_AIM_HEAL,
+    AUTO_AIM_SHIELD,
+    AUTO_AIM_HEAL_OR_ATTACK, /* Holy Light, Death Coil: a friend in need, else an enemy, else any hurt friend */
+} autoAimKind_t;
+
+static autoAimKind_t spell_auto_aim_kind(ability_t const *spell, uint32_t code, uint32_t level, spellTargetType_t aim) {
+    static abilityProc_t const heal_or_attack[] = {
+        CAbilityHolyBolt, CAbilityDeathCoil,
+    };
+    static abilityProc_t const heals[] = {
+        CAbilityHealingWave, CAbilityHealingWaveCampaign, CAbilityHealingSpray, CAbilityHealingWard,
+        CAbilityRejuvination, CAbilityHeal,
+    };
+    static abilityProc_t const shields[] = {
+        CAbilityFrostArmor, CAbilityFrostArmorCampaign, CAbilityAntiMagicShell, CAbilityLightningShield,
+        CAbilityInnerFire, CAbilitySpiritLink,
+    };
+    static abilityProc_t const attacks[] = {
+        CAbilityThunderBolt, CAbilityFireBolt, CAbilityStormBoltCampaign, CAbilityChainLightning,
+        CAbilityForkedLightning, CAbilityFrostNova, CAbilityEntanglingRoots, CAbilityShadowStrike,
+        CAbilityManaBurn, CAbilitySleep, CAbilitySleepAlways, CAbilityCreepSleep, CAbilityHex,
+        CAbilityHexCampaign, CAbilityFingerOfDeath, CAbilityDrain, CAbilityDrainNeutral, CAbilityBanish,
+        CAbilityDoom, CAbilitySoulBurn, CAbilityAcidBomb, CAbilityCripple, CAbilityCurse, CAbilityCyclone,
+        CAbilityCycloneCampaign, CAbilityPolymorph, CAbilityPurge, CAbilityCharm, CAbilityTransmute,
+        CAbilitySlow, CAbilityFaerieFire, CAbilityParasiteCampaign,
+        CAbilityFlamingArrows, CAbilityColdArrows, CAbilityBlackArrow, CAbilityIncinerate,
+        CAbilityBlizzard, CAbilityFlameStrike, CAbilityFlameStrikeNeutral, CAbilityShockwave,
+        CAbilityShockwaveCampaign, CAbilityShockwaveCairne, CAbilityCarrionSwarm, CAbilityBreathOfFire,
+        CAbilityBreathOfFireCampaign, CAbilityBreathOfFrost, CAbilityImpale, CAbilityRainOfFire,
+        CAbilityRainOfChaos, CAbilityDeathAndDecay, CAbilityEarthquake, CAbilityMonsoon, CAbilityVolcano,
+        CAbilityClusterRockets, CAbilitySilence, CAbilityCloudOfFog, CAbilityInferno,
+        CAbilityDreadLordInferno, CAbilityStampede, CAbilityTornado, CAbilityPocketFactory,
+        CAbilitySerpentWard, CAbilityDrunkenHaze, CAbilityDrunkenHazeCampaign,
+    };
+    abilityProc_t const proc = spell ? spell->proc : NULL;
+    if (!proc) return AUTO_AIM_NONE;
+    FOR_LOOP(i, sizeof(heal_or_attack) / sizeof(*heal_or_attack))
+        if (proc == heal_or_attack[i]) return AUTO_AIM_HEAL_OR_ATTACK;
+    FOR_LOOP(i, sizeof(heals) / sizeof(*heals))
+        if (proc == heals[i]) return AUTO_AIM_HEAL;
+    FOR_LOOP(i, sizeof(shields) / sizeof(*shields))
+        if (proc == shields[i]) return AUTO_AIM_SHIELD;
+    FOR_LOOP(i, sizeof(attacks) / sizeof(*attacks))
+        if (proc == attacks[i]) return AUTO_AIM_ATTACK;
+    if (aim == SPELL_TARGET_UNIT) {
+        cstring_t const targs = G_AbilityLevel(code, level)->targs;
+        uint32_t const mask = targs ? S_SpellTargetMask(targs) : 0;
+        if ((mask & BZ_TARG_BIT(TARG_ENEMIES)) &&
+            !(mask & (BZ_TARG_BIT(TARG_FRIEND) | BZ_TARG_BIT(TARG_SELF) | BZ_TARG_BIT(TARG_PLAYERUNITS) |
+                      BZ_TARG_BIT(TARG_ALLIES))))
+            return AUTO_AIM_ATTACK;
+    }
+    return AUTO_AIM_NONE;
+}
+
+/* Would the spell only put on `target` what it carries already? The player may still refresh it by hand. A spell that
+ * hurts as it lands (Storm Bolt, Shadow Strike) is never wasted, and one aimed at the ground is not one unit's. */
+static bool spell_auto_aim_wasted(abilityitem_t const *item, autoAimKind_t kind, spellTargetType_t aim, edict_t const *target) {
+    static abilityProc_t const lasting[] = {
+        CAbilityHex, CAbilityHexCampaign, CAbilitySleep, CAbilitySleepAlways, CAbilityCreepSleep, CAbilityBanish,
+        CAbilityDoom, CAbilitySoulBurn, CAbilityAcidBomb, CAbilityCripple, CAbilityCurse, CAbilityPolymorph, CAbilitySlow,
+        CAbilityFaerieFire, CAbilityParasiteCampaign, CAbilityEntanglingRoots,
+    };
+    bool lasts = kind != AUTO_AIM_ATTACK;
+    if (aim == SPELL_TARGET_POINT) return false;
+    FOR_LOOP(i, sizeof(lasting) / sizeof(*lasting)) lasts = lasts || item->ability->proc == lasting[i];
+    return lasts && S_SpellTargetHasOwnBuff(target, item->code);
+}
+
+static bool spell_auto_aim_candidate_ok(edict_t *clent, edict_t *caster, abilityitem_t const *item,
+                                        spellTargetType_t aim, edict_t *target) {
+    if (!S_SpellIsAliveTarget(target) || G_IsDeferredFree(target)) return false;
+    if (!G_SnapshotCanSeeEntity(clent->client->ps.number, target)) return false;
+    if (aim == SPELL_TARGET_POINT) {
+        if (item->ability->proc == CAbilityHealingWard || item->ability->proc == CAbilitySerpentWard ||
+            item->ability->proc == CAbilityPocketFactory)
+            return !G_UnitIsStructure(target);
+        return S_SpellAllowsAreaTarget(item->code, caster, target);
+    }
+    if (!S_SpellAllowsTarget(item->code, caster, target)) return false;
+    spellTarget_t st = { .type = SPELL_TARGET_UNIT, .entity = target };
+    abilityCall_t call = { .item = item, .entity = NULL, .target = &st };
+    return S_AbilityMessage(caster, A_VALIDATE, &call) != 0;
+}
+
+static bool spell_auto_aim_stronger(edict_t const *caster, edict_t const *cand, edict_t const *best) {
+    if (!best) return true;
+    bool const cand_struct = G_UnitIsStructure(cand), best_struct = G_UnitIsStructure(best);
+    if (cand_struct != best_struct) return !cand_struct;
+    bool const cand_hero = G_UnitIsHero(cand), best_hero = G_UnitIsHero(best);
+    if (cand_hero != best_hero) return cand_hero;
+    int32_t const cand_lvl = cand_hero && cand->unit_state ? (int32_t)cand->unit_state->hero.level : G_UnitLevel(cand);
+    int32_t const best_lvl = best_hero && best->unit_state ? (int32_t)best->unit_state->hero.level : G_UnitLevel(best);
+    if (cand_lvl != best_lvl) return cand_lvl > best_lvl;
+    if (fabsf(cand->health.max_value - best->health.max_value) > 0.5f)
+        return cand->health.max_value > best->health.max_value;
+    if (fabsf(cand->health.value - best->health.value) > 0.5f)
+        return cand->health.value > best->health.value;
+    return Vector2_distance(&caster->s.origin2, &cand->s.origin2) <
+           Vector2_distance(&caster->s.origin2, &best->s.origin2);
+}
+
+static bool spell_auto_aim_more_damaged(edict_t const *caster, edict_t const *cand, edict_t const *best) {
+    if (!best) return true;
+    float const cand_miss = MAX(0.0f, cand->health.max_value - cand->health.value);
+    float const best_miss = MAX(0.0f, best->health.max_value - best->health.value);
+    if (fabsf(cand_miss - best_miss) > 0.5f) return cand_miss > best_miss;
+    float const cand_pct = cand->health.max_value > 0.0f ? cand->health.value / cand->health.max_value : 1.0f;
+    float const best_pct = best->health.max_value > 0.0f ? best->health.value / best->health.max_value : 1.0f;
+    if (fabsf(cand_pct - best_pct) > 0.001f) return cand_pct < best_pct;
+    return Vector2_distance(&caster->s.origin2, &cand->s.origin2) <
+           Vector2_distance(&caster->s.origin2, &best->s.origin2);
+}
+
+static edict_t *spell_auto_aim_pick_enemy(edict_t *clent, edict_t *caster, abilityitem_t const *item,
+                                          autoAimKind_t kind, spellTargetType_t aim, float search) {
+    edict_t *best = NULL;
+    FILTER_EDICTS(target, target != caster && S_SpellIsEnemy(caster, target)) {
+        if (S_UnitIsInvisibleToPlayer(target, caster->s.player)) continue;
+        if (Vector2_distance(&caster->s.origin2, &target->s.origin2) > search) continue;
+        if (spell_auto_aim_wasted(item, kind, aim, target)) continue;
+        if (!spell_auto_aim_candidate_ok(clent, caster, item, aim, target)) continue;
+        if (spell_auto_aim_stronger(caster, target, best)) best = target;
+    }
+    return best;
+}
+
+static edict_t *spell_auto_aim_pick_ally(edict_t *clent, edict_t *caster, abilityitem_t const *item,
+                                         autoAimKind_t kind, spellTargetType_t aim, float search) {
+    edict_t *damaged = NULL, *fallback = NULL;
+    float fallback_dist = FLT_MAX;
+    bool fallback_combat = false;
+    FILTER_EDICTS(target, target == caster || S_SharesSpells(caster, target)) {
+        if (G_UnitIsStructure(target)) continue;
+        float const dist = Vector2_distance(&caster->s.origin2, &target->s.origin2);
+        if (dist > search) continue;
+        if (spell_auto_aim_wasted(item, kind, aim, target)) continue;
+        if (!spell_auto_aim_candidate_ok(clent, caster, item, aim, target)) continue;
+        float const missing = target->health.max_value - target->health.value;
+        if (missing > 0.5f) {
+            if (spell_auto_aim_more_damaged(caster, target, damaged)) damaged = target;
+        } else if (kind == AUTO_AIM_SHIELD) {
+            bool const combat = S_UnitAttackTarget(target) != NULL;
+            if (!fallback || (combat && !fallback_combat) || (combat == fallback_combat && dist < fallback_dist)) {
+                fallback = target;
+                fallback_dist = dist;
+                fallback_combat = combat;
+            }
+        }
+    }
+    return damaged ? damaged : fallback;
+}
+
+/* Is the friend hurt enough for Holy Light or Death Coil to pass over an enemy? One missing a single point of life
+ * took the spell from the undead beside it. */
+static bool spell_auto_aim_in_need(uint32_t code, uint32_t level, edict_t const *ally) {
+    float const missing = ally->health.max_value - ally->health.value;
+    return missing >= AUTO_AIM_HEAL_SHARE * MIN(S_SpellData(code, level, 1), ally->health.max_value);
+}
+
+static bool spell_try_auto_aim(edict_t *clent, edict_t *caster, abilityitem_t const *item, spellTargetType_t aim) {
+    if (!clent || !clent->client || !G_PlayerAutoAim(clent->client) || !G_UnitIsHero(caster) ||
+        clent->client->menu.ability_item || aim == SPELL_TARGET_NONE)
+        return false;
+    uint32_t const code = item->code, level = S_SpellLevel(caster, code);
+    if (!S_SpellCooldownReady(caster, code)) return false;
+    autoAimKind_t const kind = spell_auto_aim_kind(item->ability, code, level, aim);
+    if (kind == AUTO_AIM_NONE) return false;
+
+    float const range = S_SpellRange(code, level);
+    float const search = range > 0.0f ? MAX(AUTO_AIM_MIN_RANGE, MIN(range, AUTO_AIM_MAX_RANGE)) : 900.0f;
+    edict_t *target = kind == AUTO_AIM_ATTACK ? NULL : spell_auto_aim_pick_ally(clent, caster, item, kind, aim, search);
+    if (kind == AUTO_AIM_ATTACK ||
+        (kind == AUTO_AIM_HEAL_OR_ATTACK && (!target || !spell_auto_aim_in_need(code, level, target)))) {
+        edict_t *const enemy = spell_auto_aim_pick_enemy(clent, caster, item, kind, aim, search);
+        if (enemy) target = enemy;
+    }
+    if (!target) return false;
+
+    clent->client->menu.ability_code = code;
+    bool accepted = false;
+    if (aim == SPELL_TARGET_POINT)
+        accepted = spell_point_target_selected(clent, &target->s.origin2);
+    else if (aim == SPELL_TARGET_UNIT_OR_POINT)
+        accepted = spell_unit_target_selected(clent, target) || spell_point_target_selected(clent, &target->s.origin2);
+    else
+        accepted = spell_unit_target_selected(clent, target);
+    if (accepted) S_SpellBookAfterTargetCast(clent);
+    return accepted;
+}
+
 /* Shared command entry point for all spell abilities.  Sets up the appropriate
  * target-selection UI based on ability_t.target_type, or executes
  * immediately for no-target spells. */
@@ -4070,6 +4270,7 @@ void spell_cmd(edict_t *clent) {
             return;
         }
     }
+    if (spell_try_auto_aim(clent, caster, &item, aim)) return;
     switch (aim) {
     case SPELL_TARGET_NONE:
         spell_no_target_execute(clent);

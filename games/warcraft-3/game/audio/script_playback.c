@@ -218,13 +218,16 @@ void G_StartScriptSound(jass_t *j, gsound_t *sound) {
 
     jassSoundPlayback_t start;
     G_JassSoundPlayback(sound, &start);
-    edict_t *emitter = recipient ? recipient : start.emitter;
+    /* AttachSoundToUnit/SetSoundPosition on a 2D sound (dialogue, foley) still binds facial speech,
+     * but must not make the audio spatial, distance-culled, or fog-culled on the server or mixer. */
+    bool const spatial = sound->is3D && start.positioned;
+    edict_t *emitter = recipient ? recipient : (sound->is3D ? start.emitter : NULL);
     soundPolicy_t policy;
     if (registered) {
         policy = *registered;
         policy.user = emitter ? emitter->s.number : 0;
     }
-    GI_EmitSoundPlayback(&gi, start.positioned ? &start.origin : NULL, emitter,
+    GI_EmitSoundPlayback(&gi, spatial ? &start.origin : NULL, emitter,
                          CHAN_RELIABLE | (recipient ? CHAN_OWNER : 0), index, start.volume,
                          sound->is3D ? 1.0f : 0.0f, 0, registered ? &policy : NULL, &state->playback);
     if (shared_2d) G_RecordFrameSound(sound->fileName, state->playback.group);

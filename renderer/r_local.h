@@ -543,6 +543,7 @@ typedef struct {
     color32_t color;
     bool additive; /* a glow: adds to the ground instead of covering it */
     bool level; /* a flat square at `z` instead of one laid over the ground */
+    bool transient; /* moves with the cursor: skip the persistent splat geometry cache */
     float z, angle; /* of a level one: world units, and radians it is turned by about its middle, counterclockwise */
 } rectSplatParams_t;
 void R_RenderRectSplat(vec2_t const *mins, vec2_t const *maxs, texture_t const *texture, splat_shader_t *shader, color32_t color);
