@@ -313,6 +313,7 @@ typedef struct {
     void (*ReleaseModel)(model_t *model);
     void (*BeginFrame)(void);
     void (*EndFrame)(void);
+    void (*HoldPicture)(bool hold); /* true: EndFrame draws the pictures and does not show them */
     void (*Screenshot)(void);
     void (*DrawChar)(int x, int y, int c);
     void (*DrawString)(int x, int y, cstring_t text, int scale);

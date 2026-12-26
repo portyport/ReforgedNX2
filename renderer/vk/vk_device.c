@@ -379,11 +379,14 @@ static void ShowDrawable(uint32_t index) {
     else VKR_Check(result, "vkQueuePresentKHR");
 }
 
+static bool hold_picture;
+void VKR_HoldPicture(bool hold) { hold_picture = hold; }
+
 void VKR_SwapWindow(SDL_Window *window) {
     (void)window;
     SubmitFrame(VK_NULL_HANDLE);
     uint64_t const start = SDL_GetPerformanceCounter();
-    int32_t const index = NextSwapImage();
+    int32_t const index = hold_picture ? -1 : NextSwapImage();
     if (index >= 0) ShowDrawable((uint32_t)index), VKR_CountWait(start); /* some systems wait where it is shown */
     else VKR_Check(vkQueueSubmit(vkr.queue, 0, NULL, vkr.frame->fence), "vkQueueSubmit");
     vkr.frame = vkr.frames + (vkr.frame - vkr.frames + 1) % VKR_FRAMES;

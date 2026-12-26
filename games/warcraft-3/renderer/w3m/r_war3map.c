@@ -6,6 +6,7 @@
 #include "../mdx/r_mdx.h"
 #include "../mdx/r_mdx_popcorn.h"
 #include "../r_hd.h"
+#include "renderer/r_game.h"
 #include "renderer/r_shader.h"
 #include <float.h>
 #include <math.h>
@@ -914,6 +915,21 @@ static void R_W3Retile(war3map_t *map, war3map_t *to) {
     /* a resized terrain of incomplete segments has none to mark (R_W3SetMapTerrainOffsets logged it) */
     if (w3_terrain_dirty_segments) memset(w3_terrain_dirty_segments, 0, w3_terrain_segment_count);
     w3_terrain_rebuild_pending = false;
+}
+
+/* The Reforged pictures of the moving water, all of them: each loaded when its turn came, one of the first two seconds'
+ * late frames after the other. */
+void R_GameMapReady(void) {
+    wc3WaterStyle_t const *style = R_WaterStyle();
+    bool water = false;
+    FOR_EACH_LIST(mapsegment_t, segment, g_mapSegments)
+        FOR_EACH_LIST(maplayer_t, layer, segment->layers)
+            water |= layer->type == MAPLAYERTYPE_WATER && layer->num_vertices;
+    if (!water) return;
+    FOR_LOOP(i, style->num_frames) {
+        hdTextures_t set;
+        R_HdTextures(style->frames[i], &set);
+    }
 }
 
 /* The vertices of columns box[0] to box[2], rows box[1] to box[3] read again from a war3map.w3e's vertex block, as

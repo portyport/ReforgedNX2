@@ -1374,6 +1374,9 @@ void R_BeginFrame(void) {
     R_Call(glClear, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
+static bool hold_picture;
+static void R_HoldPicture(bool hold) { hold_picture = hold; }
+
 void R_EndFrame(void) {
     if (tr.hdr) {
         r_default_framebuffer = R_HDREnd();
@@ -1389,7 +1392,13 @@ void R_EndFrame(void) {
     if (web_gl_context > 0) emscripten_webgl_commit_frame();
 #else
     /* The main loop owns com_maxfps pacing; the old extra sleep penalized every uncapped or VSync frame too. */
+#ifdef BZ_VULKAN
+    VKR_HoldPicture(hold_picture);
     SDL_GL_SwapWindow(window);
+#else
+    if (hold_picture) glFinish(); /* what the chip has to do for the first time belongs to them too */
+    else SDL_GL_SwapWindow(window);
+#endif
 #endif
     R_ProfileEndFrame();
 }
@@ -1540,6 +1549,7 @@ refExport_t R_GetAPI(refImport_t imp) {
         .Shutdown = R_ShutdownRenderer,
         .BeginFrame = R_BeginFrame,
         .EndFrame = R_EndFrame,
+        .HoldPicture = R_HoldPicture,
         .Screenshot = R_Screenshot,
         .DrawPic = R_DrawPic,
         .DrawImage = R_DrawImage,

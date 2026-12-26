@@ -95,6 +95,7 @@ rect_t CL_BriefTooltipRect(rect_t const *source, vec2_t size, vec2_t canvas);
 enum { PAD_LABELS_XBOX, PAD_LABELS_SONY, PAD_LABELS_NINTENDO, PAD_LABELS_COUNT }; /* whose names the prompts use */
 keyCode_t CL_GamepadSlotKey(int slot, int *labels);
 int CL_GamepadLabelStyle(void);      /* PAD_LABELS_* */
+bool CL_PadSpeaks(void);             /* texts name the controller's buttons, not the keyboard's keys */
 uint32_t CL_GamepadHeldLayer(void);  /* the KEY_MOD_* column the held +padlayer buttons pick in a game, 0 for none */
 keyCode_t CL_GamepadCommandKey(cstring_t command, int *labels); /* the button whose binding is that, in the held layer */
 void SCR_GamepadPressSlot(int slot);

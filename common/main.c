@@ -606,7 +606,8 @@ static void Main_FrameRun(void *argument) {
     main_frame_state_t *state = (main_frame_state_t *)argument;
     uint32_t current_time = SDL_GetTicks();
     int const fixed = Cvar_Integer("com_fixed_msec", 0); /* every run then shows the same frames, to compare pictures */
-    uint32_t elapsed = fixed > 0 ? (uint32_t)fixed : current_time - state->previous_time;
+    uint32_t const passed = fixed > 0 ? (uint32_t)fixed : current_time - state->previous_time;
+    uint32_t const elapsed = state->dedicated ? passed : CL_FrameTime(passed);
     bool profile = Cvar_Integer("com_profile", 0) != 0;
     Uint64 start = profile ? SDL_GetPerformanceCounter() : 0;
     bool const wanted = Com_ServerWorkerWanted(state), was_pending = server_worker.pending;
@@ -619,7 +620,7 @@ static void Main_FrameRun(void *argument) {
         return;
     }
     Uint64 wait_end = profile ? SDL_GetPerformanceCounter() : 0;
-    Online_Frame(elapsed);
+    Online_Frame(passed);
     Uint64 online_end = profile ? SDL_GetPerformanceCounter() : 0, prepare_end = online_end;
     server_worker.owed += elapsed;
     if (wanted && (server_worker.pending || Com_ServerWorkerReady())) {
@@ -632,8 +633,8 @@ static void Main_FrameRun(void *argument) {
     }
     Uint64 server_end = profile ? SDL_GetPerformanceCounter() : 0;
     if (!state->dedicated) {
-        if (prepared) CL_FrameRender(elapsed);
-        else CL_Frame(elapsed);
+        if (prepared) CL_FrameRender(passed);
+        else CL_Frame(passed);
     } else {
 #ifndef __EMSCRIPTEN__
         string_t cmd = Sys_ConsoleInput();

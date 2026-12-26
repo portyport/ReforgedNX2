@@ -242,6 +242,7 @@ void R_RegisterMapAssets(cstring_t mapFileName) {
     budget = MIN(budget, 768); /* the console's one memory holds these beside a large map's 2 GB (docs/nx/vulkan.md#memory) */
 #endif
     R_TrimTextures(changed ? 0 : (uint64_t)MAX(budget, 0) << 20);
+    if (mapFileName && *mapFileName) R_GameMapReady();
 }
 
 void R_ShutdownModels(void) {

@@ -266,3 +266,48 @@ TEST(client_input, gamepad_skill_shows_while_held_and_acts_when_let_go) {
     };
     pad_layers_run(binds, sizeof(binds) / sizeof(*binds), pad_layers_peek);
 }
+
+/* + with a layer's button or Shift's: the quest log and its like, and no layer. */
+static void pad_layers_with_plus(void) {
+    static cstring_t const vars[] = { "cl_gamepad_start_left_shoulder_action", "cl_gamepad_start_left_trigger_action", "cl_gamepad_start_tap_action" };
+    UINAME old[3];
+    FOR_LOOP(i, 3) strlcpy(old[i], Cvar_String(vars[i], ""), sizeof(old[i]));
+    Cvar_Set(vars[0], "set pad_layer_test quests");
+    Cvar_Set(vars[1], "set pad_layer_test allies");
+    Cvar_Set(vars[2], "set pad_layer_test menu");
+    gamepad.start = true;
+    CL_GamepadKey(K_JOY_LB, true, 100);
+    T_STREQ(Cvar_String("pad_layer_test", ""), "quests");
+    T_ASSERT(!(SDL_GetModState() & KMOD_SHIFT));
+    CL_GamepadKey(K_JOY_LB, false, 120);
+    CL_GamepadKey(K_JOY_LT, true, 200);
+    T_STREQ(Cvar_String("pad_layer_test", ""), "allies");
+    T_EQ(gamepad.layers, 0);
+    CL_GamepadKey(K_JOY_LT, false, 220);
+    T_ASSERT(gamepad.start_used); /* letting go of + opens no menu */
+    T_ASSERT(pad_speaks);
+    gamepad.start = gamepad.start_used = false;
+    /* The button first, then +, as the texts say it. */
+    Cvar_Set("pad_layer_test", "");
+    CL_GamepadKey(K_JOY_LT, true, 300);
+    T_EQ(gamepad.layers, KEY_MOD_CTRL);
+    CL_GamepadRole(SDL_CONTROLLER_BUTTON_START, true, 400);
+    T_STREQ(Cvar_String("pad_layer_test", ""), "allies");
+    CL_GamepadRole(SDL_CONTROLLER_BUTTON_START, false, 450);
+    T_STREQ(Cvar_String("pad_layer_test", ""), "allies"); /* no menu on top of it */
+    CL_GamepadKey(K_JOY_LT, false, 900);
+    CL_GamepadKey(K_JOY_LB, true, 1000);
+    CL_GamepadRole(SDL_CONTROLLER_BUTTON_START, true, 1100);
+    T_STREQ(Cvar_String("pad_layer_test", ""), "quests");
+    CL_GamepadKey(K_JOY_LB, false, 1150);
+    CL_GamepadRole(SDL_CONTROLLER_BUTTON_START, false, 1200);
+    T_STREQ(Cvar_String("pad_layer_test", ""), "quests");
+    CL_GamepadRole(SDL_CONTROLLER_BUTTON_START, true, 2000);
+    CL_GamepadRole(SDL_CONTROLLER_BUTTON_START, false, 2050);
+    T_STREQ(Cvar_String("pad_layer_test", ""), "menu");
+    FOR_LOOP(i, 3) Cvar_Set(vars[i], old[i]);
+}
+TEST(client_input, gamepad_plus_with_a_layer_button) {
+    static padLayerBind_t const binds[] = { { K_JOY_LB, 0, "+padshift" }, { K_JOY_LT, 0, "+padlayer 2" } };
+    pad_layers_run(binds, 2, pad_layers_with_plus);
+}

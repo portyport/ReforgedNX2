@@ -110,6 +110,7 @@ void VKR_GetDrawableSize(SDL_Window *window, int *w, int *h);
 int VKR_SetSwapInterval(int interval);
 int VKR_GetSwapInterval(void);
 void VKR_SwapWindow(SDL_Window *window);
+void VKR_HoldPicture(bool hold); /* true: the next ones are drawn and not shown */
 float VKR_FrameMs(void);
 float VKR_TakeWaitMs(void); /* waited since the last call */
 void VKR_TimePart(uint32_t part);

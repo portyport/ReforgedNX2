@@ -43,6 +43,7 @@ void R_RegisterMap(cstring_t mapFileName);
 void R_KeepModelTextures(model_t const *model, uint32_t generation);
 /* Textures are about to go: the renderer's own tables of ones it found by name start anew. */
 void R_ForgetTextureSets(void);
+void R_GameMapReady(void); /* the map is registered and the last one's textures are gone */
 /* A file of the registered map changed (the map editor's edit): the game's renderer redraws what it built from it.
  * False, logged, when the change needs the map registered again. */
 bool R_UpdateMapFile(cstring_t name, void const *data, uint32_t size);

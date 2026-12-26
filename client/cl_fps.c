@@ -6,6 +6,8 @@
 #define FPS_SAMPLE_MS 500 // milliseconds; refresh twice a second so the numbers stay readable
 #define FPS_SLOW_MS 40 // milliseconds; a frame of as many is one a player sees
 #define FPS_SLOW_LINES 6 // of them in the log for each line of the frame rate
+#define FPS_START_MS 4000 // milliseconds; what a player sees of the menu or a map just opened
+#define FPS_START_LATE 12 // of its late frames in the log
 #define FPS_GLYPH 8 // pixels; DrawString uses the renderer's square system font
 #define FPS_STEP 12 // pixels; leave four pixels between text rows
 
@@ -99,6 +101,34 @@ static void SCR_LogSlow(uint32_t msec, frameStats_t const *stats) {
     fputc('\n', stderr);
 }
 
+/* The first seconds of the menu and of a map: every frame that took half as long again as it should, and when. Loading
+ * that is left for the first pictures shows here, and the line above has nothing of the menu. */
+static void SCR_LogStart(uint32_t msec) {
+    static struct {
+        bool game, seen;
+        uint32_t elapsed, frames, late, longest, held;
+    } start;
+    bool const game = cls.state == ca_active, shown = game || (cls.state == ca_disconnected && CL_MenuActive());
+    if (!Cvar_Integer("scr_fps_log", 0)) return;
+    if (!shown || !start.seen || start.game != game) {
+        memset(&start, 0, sizeof(start));
+        start.seen = shown, start.game = game;
+        return; /* the time until this picture belongs to what was shown before it */
+    }
+    if (start.elapsed >= FPS_START_MS) return;
+    int const limit = Com_ShownRate(Cvar_Integer("com_maxfps", 0), Cvar_Integer("vid_refresh", 0));
+    if (CL_FrameTime(UINT32_MAX) != UINT32_MAX) return (void)start.held++; /* not on the screen */
+    start.frames++, start.longest = MAX(start.longest, msec);
+    if (msec * (uint32_t)(limit > 0 ? limit : 60) > 1500 && start.late++ < FPS_START_LATE) {
+        frameStats_t const stats = re.GetFrameStats();
+        fprintf(stderr, "[start] %s, picture %u at %u ms: ", game ? "map" : "menu", (unsigned)start.frames, (unsigned)start.elapsed);
+        SCR_LogSlow(msec, &stats);
+    }
+    if ((start.elapsed += msec) >= FPS_START_MS)
+        fprintf(stderr, "[start] %s: %u pictures in %u ms after %u held back, %u late, the longest %u ms\n", game ? "map" : "menu",
+                (unsigned)start.frames, (unsigned)start.elapsed, (unsigned)start.held, (unsigned)start.late, (unsigned)start.longest);
+}
+
 /* The frame rate of a game in the log, for a player's report: a line every scr_fps_log seconds of it. Whichever of the
  * chip, the drawing thread without its waits, and the logic is near the frame's time holds the game back. */
 static void SCR_LogFPS(uint32_t msec) {
@@ -139,6 +169,7 @@ static void SCR_LogFPS(uint32_t msec) {
 void SCR_DrawFPS(uint32_t msec) {
     static fpsSample_t sample, pending;
     int const mode = Cvar_Integer("scr_showfps", 0);
+    SCR_LogStart(msec);
     SCR_LogFPS(msec);
     if (mode < 1 || mode > 3) {
         sample = pending = (fpsSample_t){0};

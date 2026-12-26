@@ -376,6 +376,8 @@ void SCR_UpdateScreen(uint32_t msec) {
 
 static void SCR_GamepadDrawOverlay(void);
 static cstring_t active_tooltip = NULL;
+static cstring_t SCR_PadWords(cstring_t text);
+static cstring_t SCR_PadTooltip(cstring_t text);
 static rect_t active_tooltip_source; /* the hovered frame that owns active_tooltip, where a brief tooltip goes */
 
 #define GAMEPAD_RADIAL_SLOTS 10
@@ -1000,7 +1002,7 @@ void SCR_LayoutSimpleButton(uiFrame_t const *frame, rect_t const *screen) {
     re.DrawText(&MAKE(drawText_t,
         .rect      = *screen,
         .font      = CL_Font(state->font),
-        .text      = frame->text,
+        .text      = SCR_PadWords(frame->text),
         .color     = state->fontcolor,
         .textWidth = screen->w));
 }
@@ -1704,6 +1706,7 @@ static bool SCR_CommandButtonIsLit(uiFrame_t const *frame) {
 }
 
 #include "cl_gamepad_badge.inc"
+#include "cl_gamepad_words.inc"
 #include "cl_gamepad_card.inc"
 #include "cl_gamepad_hints.inc"
 
@@ -2258,7 +2261,7 @@ void SCR_LayoutUpdateFrame(uiFrame_t const *frame) {
      * carry tooltip text without becoming clickable controls. */
     bool const pointed = SCR_PadCardOwnsTooltip() ? SCR_PadCardFocused(frame) : SCR_LayoutFrameIsHovered(frame);
     if (pointed && frame->tooltip && *frame->tooltip) {
-        active_tooltip = SCR_GetTooltipText(frame);
+        active_tooltip = SCR_PadTooltip(SCR_GetTooltipText(frame));
         active_tooltip_source = *screen;
     }
 

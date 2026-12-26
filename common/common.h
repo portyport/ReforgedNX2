@@ -391,7 +391,8 @@ launchResult_t CL_Launcher(int argc, cstring_t *argv);
 bool Com_RunCommandFile(void); /* cmd.c: com_cmdfile's script into the command buffer; true when one came */
 void CL_Frame(uint32_t msec);
 void CL_FramePrepare(uint32_t msec);
-void CL_FrameRender(uint32_t msec);
+void CL_FrameRender(uint32_t msec); /* `msec` as the clock has it, for the frame rate */
+uint32_t CL_FrameTime(uint32_t msec); /* what of a pass's time the game goes on by */
 void CL_CountLogic(double ms); /* what one frame of the local server took on its thread, for the frame rate's lines */
 void CL_Stage(char const *name, uint32_t message); /* the client begins a job; NULL: none */
 void CL_StagesDone(void); /* a pass of the main loop ends: its jobs are those of the frame the next one is told of */

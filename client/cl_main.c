@@ -3295,16 +3295,22 @@ void CL_FramePrepare(uint32_t msec) {
     }
 }
 
+#include "cl_first_pictures.inc"
+
 void CL_FrameRender(uint32_t msec) {
     /* Drain pending async model/texture decodes before capturing a screenshot so frames never miss new assets. */
     if (CL_ScreenshotPending()) CL_FlushAsyncAssets();
     CL_Stage(NULL, 0);
+    bool const hold = CL_HoldPicture(CL_ShownScene(), SDL_GetTicks());
+    if (hold && re.HoldPicture) re.HoldPicture(true);
     SCR_UpdateScreen(msec);
+    if (hold && re.HoldPicture) re.HoldPicture(false); /* a map's loading screen draws from within the next pass */
+    if (hold) CL_PictureDrawn(re.GetFrameStats().loads);
     CL_Stage("loop", 0);
 }
 
 void CL_Frame(uint32_t msec) {
-    CL_FramePrepare(msec);
+    CL_FramePrepare(CL_FrameTime(msec));
     CL_FrameRender(msec);
 }
 

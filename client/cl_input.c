@@ -192,6 +192,15 @@ static int CL_GamepadLabels(void) {
 }
 
 int CL_GamepadLabelStyle(void) { return CL_GamepadLabels(); }
+
+/* The last of the two to be pressed is the one the player reads about; a console begins with its controller. */
+#ifdef __SWITCH__
+static bool pad_speaks = true;
+#else
+static bool pad_speaks;
+#endif
+bool CL_PadSpeaks(void) { return pad_speaks && Cvar_Integer("cl_gamepad", 0); }
+
 uint32_t CL_GamepadHeldLayer(void) { return gamepad.layers && !CL_GamepadModal() ? CL_GamepadLayer() : 0; }
 
 /* Resolve live bindings so a rebinding changes both the action and its label. */
@@ -237,6 +246,8 @@ static void CL_PadCard_f(void) {
 
 #include "cl_gamepad_peek.inc"
 
+static void CL_GamepadExecuteAction(cstring_t cvar, bool append_cursor_point);
+
 static void CL_GamepadRunBound(int key, bool down, uint32_t time) {
     char cmd[CL_GAMEPAD_BIND_LEN + 32];
     char *held = gamepad_bind_held[key];
@@ -263,6 +274,34 @@ static void CL_GamepadRunBound(int key, bool down, uint32_t time) {
     Cmd_ExecuteString(cmd);
 }
 
+static cstring_t CL_PadStartAction(int key) {
+    return key == K_JOY_LB ? "cl_gamepad_start_left_shoulder_action" :
+           key == K_JOY_RB ? "cl_gamepad_start_right_shoulder_action" :
+           key == K_JOY_LT ? "cl_gamepad_start_left_trigger_action" :
+           key == K_JOY_RT ? "cl_gamepad_start_right_trigger_action" : NULL;
+}
+
+/* L, ZL, ZR or R held, then +: the quest log, the allies, the message log or the menu (cl_gamepad_start_*). */
+static bool CL_PadStartJoined(void) {
+    static keyCode_t const keys[] = { K_JOY_LB, K_JOY_LT, K_JOY_RT, K_JOY_RB };
+    bool const held[] = { gamepad.lb, gamepad.lt, gamepad.rt, gamepad.rb };
+    FOR_LOOP(i, sizeof(keys) / sizeof(*keys)) {
+        if (!held[i] && !gamepad_bind_held[keys[i]][0]) continue;
+        CL_GamepadExecuteAction(CL_PadStartAction(keys[i]), false);
+        return true;
+    }
+    return false;
+}
+
+/* The other way round, + first, does the same for a layer's button or Shift's, which then holds no layer. */
+static bool CL_PadStartJoins(int key) {
+    cstring_t const binding = Key_GetBinding((keyCode_t)key, 0), cvar = CL_PadStartAction(key);
+    if (!gamepad.start || !cvar || (strncmp(binding, "+padlayer", 9) && strcmp(binding, "+padshift"))) return false;
+    gamepad.start_used = true;
+    CL_GamepadExecuteAction(cvar, false);
+    return true;
+}
+
 /* Run the bound command for a controller key, pairing each down with one up. */
 static void CL_GamepadKey(int key, bool down, uint32_t ts) {
     if (key < 0 || key >= MAX_KEYS || CL_ScriptPadButton(key, down)) return;
@@ -273,6 +312,8 @@ static void CL_GamepadKey(int key, bool down, uint32_t ts) {
         Cmd_ExecuteString("quit");
         return;
     }
+    if (down) pad_speaks = true;
+    if (down && CL_PadStartJoins(key)) return;
     CL_GamepadRunBound(key, down, ts);
 }
 
@@ -1275,8 +1316,9 @@ static void CL_GamepadRole(int button, bool down, uint32_t ts) {
                 gamepad.start_used = true;
                 Cmd_ExecuteString("quit");
             }
-            if (down && (gamepad.rb || gamepad.lb || gamepad.lt || gamepad.rt ||
-                         gamepad.down_dpad[0] || gamepad.down_dpad[1] ||
+            else if (down && CL_PadStartJoined())
+                gamepad.start_used = true;
+            if (down && (gamepad.down_dpad[0] || gamepad.down_dpad[1] ||
                          gamepad.down_dpad[2] || gamepad.down_dpad[3]))
                 gamepad.start_used = true;
             if (!down && !gamepad.start_used) CL_PadStartTap(ts);
@@ -1284,6 +1326,7 @@ static void CL_GamepadRole(int button, bool down, uint32_t ts) {
             if (down && gamepad.rt) gamepad.rt_used = true;
             if (down && gamepad.lt) gamepad.lt_used = true;
             if (down && gamepad.rb) gamepad.rb_used = true;
+            if (down && gamepad.lb) gamepad.lb_used = true;
             break;
         case SDL_CONTROLLER_BUTTON_GUIDE: break;
         default: break;
@@ -2838,6 +2881,7 @@ static void CL_InputEvents(int (*poll_event)(SDL_Event *)) {
                     CL_FrameTextInput(event.text.text);
                 break;
             case SDL_KEYDOWN:
+                if (cls.key_dest == key_game) pad_speaks = false; /* the chat may be typed on the screen */
                 if (cls.key_dest == key_message) {
                     if (cls.state != ca_active) CL_ChatClose(false);
                     else CL_ChatKey(event.key.keysym.sym);

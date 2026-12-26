@@ -120,6 +120,7 @@ It plays like a mouse and keyboard. The left stick is the mouse pointer, A and B
 | Press the right stick | Learn hero skills |
 | **+** | Game menu. Press it twice quickly for cheats (single-player only) |
 | **−** | Chat |
+| Hold **L** / **ZL** / **ZR**, then press **+** | Quests / allies / message log |
 | **+** and **−** together | Quit the game |
 
 ### Skills and items
