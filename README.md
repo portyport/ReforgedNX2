@@ -98,15 +98,6 @@ On a Switch 2 we've played missions from the Prologue, Human, Orc and Night Elf 
 
 The rest was tested on PC. A script has gone through every campaign mission, but it had to force the win on about 4 in 10 of them, so some could still be broken. If you get stuck in one, please [open an issue](https://github.com/portyport/ReforgedNX2/issues).
 
-Still to do:
-
-* Get rid of the half second stop when a map first appears.
-* Make Quality run at 60 FPS too.
-* Play more of the campaigns on the console, from start to finish.
-* Compare the computer players and the balance with the original game.
-* Lua maps only work with one human player for now.
-* The extra replay view shows heroes, units and resources, but not what each player is building yet.
-
 ## Out of scope
 
 These aren't planned:
