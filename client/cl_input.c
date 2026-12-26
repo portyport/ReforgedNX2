@@ -2710,6 +2710,12 @@ static void CL_InputEvents(int (*poll_event)(SDL_Event *)) {
             Cmd_ExecuteString("quit");
             return;
         }
+        /* B or + skips a movie. A, which started it, does not: a second press of it would end it at once. */
+        if (movie_input && event.type == SDL_CONTROLLERBUTTONDOWN) {
+            SDL_GameControllerButton const button = CL_GamepadFace((SDL_GameControllerButton)event.cbutton.button);
+            if (button == SDL_CONTROLLER_BUTTON_B || button == SDL_CONTROLLER_BUTTON_START) CL_MovieKeyEvent(K_ESCAPE, true);
+            continue;
+        }
         if (CL_GamepadEvent(&event)) continue;
         CL_GamepadHandleARelease(&event);
         /* Y owns the radial-menu interaction. Ignore physical mouse movement

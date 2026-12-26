@@ -64,7 +64,7 @@ typedef enum {
 typedef struct {
     UINAME header;
     UINAME name;
-    PATHSTR movie_path;
+    PATHSTR movie_path; /* the movies one after another, ';' between them */
 } singlePlayerCinematic_t;
 
 typedef struct {
@@ -423,6 +423,13 @@ static void SinglePlayer_ParseCinematicValue(singlePlayerCinematic_t *cinematic,
     snprintf(cinematic->header, sizeof(cinematic->header), "%s", header);
     snprintf(cinematic->name, sizeof(cinematic->name), "%s", name);
     snprintf(cinematic->movie_path, sizeof(cinematic->movie_path), "%s", movie);
+    /* 3.0.1's first one plays three: Blizzard's logo, the introduction and the game's logo. */
+    while (SinglePlayer_ReadQuoted(&cursor, movie, sizeof(movie))) {
+        size_t const used = strlen(cinematic->movie_path), room = sizeof(cinematic->movie_path) - used;
+        if ((size_t)snprintf(cinematic->movie_path + used, room, ";%s", movie) < room) continue;
+        cinematic->movie_path[used] = '\0';
+        break;
+    }
 }
 
 /* Scalar CampaignStrings fields use one descriptor grammar; repeated productions remain explicit. */
@@ -928,6 +935,10 @@ static void SinglePlayer_LaunchMission(singlePlayerCampaign_t const *campaign, u
     if (!campaign || mission_index >= campaign->num_missions) return;
     map_path = campaign->missions[mission_index].map_path;
     if (!map_path[0]) return;
+    if (CampaignFiles_Cinematic(map_path)) {
+        mi.PlayMovie(map_path);
+        return;
+    }
     if (mission_play_mode == SINGLE_PLAYER_PLAY_LAN && campaign != &custom_campaign) {
         LAN_HostCampaignMission(map_path);
         return;
@@ -937,24 +948,6 @@ static void SinglePlayer_LaunchMission(singlePlayerCampaign_t const *campaign, u
 }
 
 #ifdef BZ_FFMPEG
-static void SinglePlayer_MovieAssetPath(cstring_t movie, string_t out, uint32_t out_size) {
-    if (!out || !out_size) {
-        return;
-    }
-    out[0] = '\0';
-    if (!movie || !movie[0]) {
-        return;
-    }
-
-    if (strchr(movie, '\\') || strchr(movie, '/')) {
-        snprintf(out, out_size, "%s", movie);
-    } else if (strchr(movie, '.')) {
-        snprintf(out, out_size, "Movies\\%s", movie);
-    } else {
-        snprintf(out, out_size, "Movies\\%s.mpq", movie);
-    }
-}
-
 static void SinglePlayer_AddCinematicItem(singlePlayerCampaign_t const *campaign,
                                            singlePlayerCinematicKind_t kind) {
     singlePlayerCinematic_t const *cinematic;
@@ -978,7 +971,7 @@ static void SinglePlayer_AddCinematicItem(singlePlayerCampaign_t const *campaign
         snprintf(item->name, sizeof(item->name), "Cinematic: %.115s",
                  label[0] ? label : cinematic->movie_path);
     }
-    SinglePlayer_MovieAssetPath(cinematic->movie_path, item->path, sizeof(item->path));
+    CampaignFiles_MoviePath(cinematic->movie_path, item->path, sizeof(item->path));
     item->flags = SINGLE_PLAYER_LIST_FLAG_CINEMATIC | (uint32_t)kind;
 }
 #endif
@@ -1008,7 +1001,7 @@ static void SinglePlayer_PopulateMissionList(singlePlayerCampaign_t const *campa
         if (!mission->map_path[0] || !SinglePlayer_ShowMission(campaign, i)) {
             continue;
         }
-        if (!CampaignFiles_Playable(mission->map_path)) {
+        if (!CampaignFiles_Playable(mission->map_path) && !CampaignFiles_Cinematic(mission->map_path)) {
             fprintf(stderr, "Campaign screen: %s is not a map; its row is left out\n", mission->map_path);
             continue;
         }
@@ -1121,7 +1114,8 @@ static void SinglePlayer_CreateList(singlePlayerList_t *list, frameDef_t *parent
 
 static void SinglePlayer_LayoutList(singlePlayerList_t *list) {
     uint32_t const max_scroll = list->count > list->slots ? list->count - list->slots : 0;
-    float const top = list->count < list->slots
+    /* Centred, but a list one short of full starts at the top: half a row lower its last one lay under the play pop-up. */
+    float const top = list->count + 1 < list->slots
         ? (float)(list->slots - list->count) * SINGLE_PLAYER_LIST_ROW_HEIGHT * 0.5f : 0.0f;
 
     list->scroll = MIN(list->scroll, max_scroll);
@@ -1168,7 +1162,8 @@ static void SinglePlayer_FillMissionRows(singlePlayerCampaign_t const *campaign)
                 ? mission_completion_names[i]
                 : (campaign->missions[index].name[0] ? campaign->missions[index].name : name);
         }
-        SinglePlayer_AddListEntry(&mission_rows, i, cinematic, header, name);
+        bool const film = cinematic || (index < campaign->num_missions && CampaignFiles_Cinematic(campaign->missions[index].map_path));
+        SinglePlayer_AddListEntry(&mission_rows, i, film, header, name);
         if (cinematic && index == SINGLE_PLAYER_CINEMATIC_INTRO && i + 1 < mission_list.count)
             SinglePlayer_AddListEntry(&mission_rows, UINT32_MAX, false, NULL, NULL);
     }

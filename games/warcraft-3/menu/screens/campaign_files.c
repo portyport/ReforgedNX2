@@ -47,6 +47,29 @@ bool CampaignFiles_Playable(cstring_t path) {
     return dot && (!strcasecmp(dot, ".w3m") || !strcasecmp(dot, ".w3x"));
 }
 
+bool CampaignFiles_Cinematic(cstring_t path) {
+    cstring_t const dot = path ? strrchr(path, '.') : NULL;
+#ifdef BZ_FFMPEG
+    if (dot && !strcasecmp(dot, ".avi")) return true;
+#endif
+    return dot && (!strcasecmp(dot, ".mdl") || !strcasecmp(dot, ".mdx"));
+}
+
+void CampaignFiles_MoviePath(cstring_t names, string_t out, size_t size) {
+    size_t used = 0;
+    out[0] = '\0';
+    for (cstring_t at = names; at && *at;) {
+        int const length = (int)strcspn(at, ";");
+        PATHSTR name, path;
+        snprintf(name, sizeof(name), "%.*s", length, at);
+        bool const folder = strpbrk(name, "\\/") != NULL;
+        snprintf(path, sizeof(path), "%s%.200s%s", folder ? "" : "Movies\\", name, folder || strchr(name, '.') ? "" : ".mpq");
+        if (length && used + strlen(path) + 2 <= size)
+            used += (size_t)snprintf(out + used, size - used, "%s%s", used ? ";" : "", path);
+        at += length + (at[length] == ';');
+    }
+}
+
 void CampaignFiles_CreateMapsMenu(frameDef_t *parent, frameDef_t const *look, frameDef_t *below) {
     frameDef_t *select, *menu, *title;
 

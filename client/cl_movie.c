@@ -7,6 +7,7 @@
  * rendering, and skip input.
  */
 #include "client.h"
+#include "cl_movie_files.h"
 #include "tr_public.h"
 #include "sound/s_local.h"
 
@@ -24,6 +25,10 @@
 
 #define CL_MOVIE_VIDEO_QUEUE 3
 #define CL_MOVIE_AUDIO_TARGET_FRAMES 44100
+#define CL_MOVIE_READ_BYTES 65536 // one read of a movie by libavformat
+#define CL_CAPTION_SIZE 0.02f     // UI\FrameDef\Glue\MovieScreen.fdf: MasterFont 0.02, its bottom 0.1 above the screen's
+#define CL_CAPTION_ABOVE 0.1f
+#define CL_MOVIE_PAUSE_MS 1000    // a longer gap between two updates: the console slept or showed its own menu
 
 typedef struct {
     uint8_t *rgba;
@@ -32,17 +37,21 @@ typedef struct {
 
 typedef struct {
     bool active;
-    bool extracted;
     bool music_suspended;
     PATHSTR source_path;
-    PATHSTR disk_path;
     uint32_t width;
     uint32_t height;
-    uint32_t start_ticks;
+    uint32_t start_ticks, update_ticks;
     uint8_t *current_rgba;
     bool current_valid;
+    clCaption_t *captions;
+    uint32_t caption_count;
+    font_t *caption_font;
+    uint32_t frames_shown, frames_late, worst_ms; /* said in the log when it ends */
 #ifdef BZ_FFMPEG
+    fsStream_t video_file, audio_file;
     AVFormatContext *format;
+    AVFormatContext *audio_format; /* 3.0.1 keeps a movie's sound in a file of its own; else the same as format */
     AVCodecContext *video_codec;
     AVCodecContext *audio_codec;
     AVPacket *packet;
@@ -53,6 +62,7 @@ typedef struct {
     int video_stream;
     int audio_stream;
     bool demux_eof;
+    bool audio_eof;
     bool video_flushed;
     bool audio_flushed;
     int64_t video_pts_origin;
@@ -63,10 +73,12 @@ typedef struct {
     clMovieVideoFrame_t frames[CL_MOVIE_VIDEO_QUEUE];
     uint32_t frame_head;
     uint32_t frame_count;
+    uint32_t packets; /* of the picture, read so far */
 #endif
 } clMovieState_t;
 
 static clMovieState_t cl_movie;
+static char cl_movie_list[MAX_PATHLEN]; /* the movies still to play after this one, separated by ';' */
 
 /* MDX cinematics render in an isolated scene, independently of FFmpeg. */
 typedef struct {
@@ -201,6 +213,103 @@ static void CL_MovieReleaseFrames(void) {
     cl_movie.frame_count = 0;
 }
 
+/* What went wrong first, for the log: the step, and libav's number for it (0 when it gave none). */
+static struct { cstring_t step; int error; } cl_movie_fault;
+static char cl_movie_libav[256]; /* libav's own last complaint; its worker threads complain too */
+static SDL_SpinLock cl_movie_libav_lock;
+
+static bool CL_MovieFault(cstring_t step, int error) {
+    if (!cl_movie_fault.step) cl_movie_fault.step = step, cl_movie_fault.error = error;
+    return false;
+}
+
+static void CL_MovieLibavSays(void *from, int level, char const *format, va_list args) {
+    int prefix = 0;
+    if (level > AV_LOG_ERROR) return;
+    SDL_AtomicLock(&cl_movie_libav_lock);
+    av_log_format_line(from, level, format, args, cl_movie_libav, sizeof(cl_movie_libav), &prefix);
+    cl_movie_libav[strcspn(cl_movie_libav, "\n")] = '\0';
+    SDL_AtomicUnlock(&cl_movie_libav_lock);
+}
+
+static void CL_MovieLogFault(cstring_t path, cstring_t way) {
+    char text[AV_ERROR_MAX_STRING_SIZE] = "no error number";
+    if (cl_movie_fault.error) av_strerror(cl_movie_fault.error, text, sizeof(text));
+    fprintf(stderr, "Movie %s, %s: %s failed: %s (%d); %u packets read, %u pictures waiting, %d threads, format %d; libav says: %s\n", path, way,
+            cl_movie_fault.step ? cl_movie_fault.step : "nothing", text, cl_movie_fault.error, cl_movie.packets,
+            cl_movie.frame_count, cl_movie.video_codec ? cl_movie.video_codec->thread_count : 0,
+            cl_movie.video_codec ? (int)cl_movie.video_codec->pix_fmt : -1, cl_movie_libav[0] ? cl_movie_libav : "nothing");
+    cl_movie_fault.step = NULL, cl_movie_fault.error = 0, cl_movie_libav[0] = '\0';
+}
+
+/* libavformat reads a movie where it lies, loose or in an archive: some have 100 MB, too much to copy first. */
+typedef struct {
+    fsStream_t *file;
+    int64_t at;
+} clMovieInput_t;
+
+static int CL_MovieRead(void *opaque, uint8_t *buf, int size) {
+    clMovieInput_t *in = opaque;
+    int const part = (int)MIN((int64_t)size, (int64_t)in->file->size - in->at);
+    if (part <= 0) return AVERROR_EOF;
+    if (!FS_ReadStream(in->file, (uint32_t)in->at, buf, (uint32_t)part)) return CL_MovieFault("reading the file", AVERROR(EIO)), AVERROR(EIO);
+    in->at += part;
+    return part;
+}
+
+static int64_t CL_MovieSeek(void *opaque, int64_t offset, int whence) {
+    clMovieInput_t *in = opaque;
+    whence &= ~AVSEEK_FORCE;
+    if (whence == AVSEEK_SIZE) return in->file->size;
+    if (whence == SEEK_CUR) offset += in->at;
+    else if (whence == SEEK_END) offset += in->file->size;
+    else if (whence != SEEK_SET) return AVERROR(EINVAL);
+    if (offset < 0 || offset > in->file->size) return AVERROR(EINVAL);
+    return in->at = offset;
+}
+
+static void CL_MovieFreeIO(AVIOContext *io) {
+    if (!io) return;
+    av_free(io->opaque);
+    av_freep(&io->buffer);
+    avio_context_free(&io);
+}
+
+/* Leaves *format NULL and `file` closed when `path` is no media file. */
+static bool CL_MovieOpenInput(cstring_t path, AVFormatContext **format, fsStream_t *file) {
+    PATHSTR disk;
+    AVIOContext *io = NULL;
+    clMovieInput_t *in;
+    uint8_t *buffer;
+
+    *format = NULL;
+    if (FS_ResolveLoosePath(path, disk, sizeof(disk))) {
+        if (avformat_open_input(format, disk, NULL, NULL) < 0) return false;
+    } else {
+        if (!FS_OpenStream(path, file)) return false;
+        in = av_mallocz(sizeof(*in));
+        buffer = av_malloc(CL_MOVIE_READ_BYTES);
+        if (in) in->file = file;
+        if (in && buffer) io = avio_alloc_context(buffer, CL_MOVIE_READ_BYTES, 0, in, CL_MovieRead, NULL, CL_MovieSeek);
+        if (!io) av_free(in), av_free(buffer);
+        if (io && (*format = avformat_alloc_context())) (*format)->pb = io;
+        /* A failed open frees the context, never the caller's pb. */
+        if (!*format || avformat_open_input(format, path, NULL, NULL) < 0) {
+            CL_MovieFreeIO(io);
+            FS_CloseStream(file);
+            return false;
+        }
+    }
+    return true;
+}
+
+static void CL_MovieCloseInput(AVFormatContext **format, fsStream_t *file) {
+    AVIOContext *own = *format && (file->member || file->disk) ? (*format)->pb : NULL;
+    avformat_close_input(format);
+    CL_MovieFreeIO(own);
+    FS_CloseStream(file);
+}
+
 static void CL_MovieClose(void) {
     S_StreamStop(S_STREAM_MOVIE);
     if (cl_movie.music_suspended) CL_MusicResumeFromSuspend();
@@ -217,41 +326,32 @@ static void CL_MovieClose(void) {
     av_packet_free(&cl_movie.packet);
     avcodec_free_context(&cl_movie.video_codec);
     avcodec_free_context(&cl_movie.audio_codec);
-    avformat_close_input(&cl_movie.format);
-    if (cl_movie.extracted && cl_movie.disk_path[0]) remove(cl_movie.disk_path);
+    if (cl_movie.audio_format != cl_movie.format) CL_MovieCloseInput(&cl_movie.audio_format, &cl_movie.audio_file);
+    CL_MovieCloseInput(&cl_movie.format, &cl_movie.video_file);
+    free(cl_movie.captions);
+    if (cl_movie.frames_shown)
+        fprintf(stderr, "Movie %s ended: %u pictures shown, %u left out, at most %u ms for one frame of the program\n",
+                cl_movie.source_path, cl_movie.frames_shown, cl_movie.frames_late, cl_movie.worst_ms);
     memset(&cl_movie, 0, sizeof(cl_movie));
 }
 
-static bool CL_MovieResolveDiskPath(cstring_t path) {
-    if (FS_ResolveLoosePath(path, cl_movie.disk_path, sizeof(cl_movie.disk_path))) {
-        return true;
-    }
-
-    FS_UserPath("oww-movie.tmp", cl_movie.disk_path, sizeof(cl_movie.disk_path));
-    remove(cl_movie.disk_path);
-    if (!FS_ExtractFile(path, cl_movie.disk_path)) {
-        cl_movie.disk_path[0] = '\0';
-        return false;
-    }
-    cl_movie.extracted = true;
-    return true;
-}
-
-static bool CL_MovieOpenCodec(int stream_index, AVCodecContext **out) {
+static bool CL_MovieOpenCodec(AVFormatContext *format, int stream_index, int threads, AVCodecContext **out) {
     AVStream *stream;
     AVCodec const *codec;
     AVCodecContext *ctx;
+    int result;
 
     if (stream_index < 0 || !out) return false;
-    stream = cl_movie.format->streams[stream_index];
+    stream = format->streams[stream_index];
     codec = avcodec_find_decoder(stream->codecpar->codec_id);
     if (!codec) return false;
     ctx = avcodec_alloc_context3(codec);
     if (!ctx) return false;
-    if (avcodec_parameters_to_context(ctx, stream->codecpar) < 0 ||
-        avcodec_open2(ctx, codec, NULL) < 0) {
+    ctx->thread_count = threads; /* 0 is one per core */
+    if ((result = avcodec_parameters_to_context(ctx, stream->codecpar)) < 0 ||
+        (result = avcodec_open2(ctx, codec, NULL)) < 0) {
         avcodec_free_context(&ctx);
-        return false;
+        return CL_MovieFault("opening the decoder", result);
     }
     *out = ctx;
     return true;
@@ -288,17 +388,20 @@ static bool CL_MovieEnsureVideoConversion(AVFrame const *frame) {
     if (cl_movie.sws) return true;
     cl_movie.width = (uint32_t)frame->width;
     cl_movie.height = (uint32_t)frame->height;
-    if (!cl_movie.width || !cl_movie.height) return false;
+    if (!cl_movie.width || !cl_movie.height) return CL_MovieFault("taking the size", 0);
     cl_movie.sws = sws_getContext(frame->width, frame->height, (enum AVPixelFormat)frame->format,
                                   frame->width, frame->height, AV_PIX_FMT_RGBA,
                                   SWS_BILINEAR, NULL, NULL, NULL);
-    if (!cl_movie.sws) return false;
+    if (!cl_movie.sws) return CL_MovieFault("preparing the colours", 0);
+    if (frame->colorspace == AVCOL_SPC_BT709)
+        sws_setColorspaceDetails(cl_movie.sws, sws_getCoefficients(SWS_CS_ITU709), frame->color_range == AVCOL_RANGE_JPEG,
+                                 sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
     FOR_LOOP(i, CL_MOVIE_VIDEO_QUEUE) {
         cl_movie.frames[i].rgba = av_malloc((size_t)cl_movie.width * cl_movie.height * 4);
-        if (!cl_movie.frames[i].rgba) return false;
+        if (!cl_movie.frames[i].rgba) return CL_MovieFault("memory for pictures", AVERROR(ENOMEM));
     }
     cl_movie.current_rgba = av_malloc((size_t)cl_movie.width * cl_movie.height * 4);
-    if (!cl_movie.current_rgba) return false;
+    if (!cl_movie.current_rgba) return CL_MovieFault("memory for pictures", AVERROR(ENOMEM));
     return true;
 }
 
@@ -330,7 +433,7 @@ static bool CL_MovieDrainVideo(void) {
     while (cl_movie.frame_count < CL_MOVIE_VIDEO_QUEUE) {
         result = avcodec_receive_frame(cl_movie.video_codec, cl_movie.video_frame);
         if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) return true;
-        if (result < 0) return false;
+        if (result < 0) return CL_MovieFault("decoding a picture", result);
         if (!CL_MovieQueueVideoFrame(cl_movie.video_frame)) return false;
         av_frame_unref(cl_movie.video_frame);
     }
@@ -416,46 +519,81 @@ static bool CL_MovieDrainAudio(void) {
     while (true) {
         result = avcodec_receive_frame(cl_movie.audio_codec, cl_movie.audio_frame);
         if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) return true;
-        if (result < 0) return false;
-        if (!CL_MovieQueueAudioFrame(cl_movie.audio_frame)) return false;
+        if (result < 0) return CL_MovieFault("decoding the sound", result);
+        if (!CL_MovieQueueAudioFrame(cl_movie.audio_frame)) return CL_MovieFault("converting the sound", 0);
         av_frame_unref(cl_movie.audio_frame);
         if (S_StreamBufferedFrames(S_STREAM_MOVIE) >= CL_MOVIE_AUDIO_TARGET_FRAMES) return true;
     }
 }
 
-static bool CL_MovieFlushDecoders(void) {
+static bool CL_MovieFlushVideo(void) {
     if (!cl_movie.video_flushed) {
-        int result = avcodec_send_packet(cl_movie.video_codec, NULL);
+        int const result = avcodec_send_packet(cl_movie.video_codec, NULL);
         if (result >= 0 || result == AVERROR_EOF) cl_movie.video_flushed = true;
     }
-    if (cl_movie.audio_codec && !cl_movie.audio_flushed) {
-        int result = avcodec_send_packet(cl_movie.audio_codec, NULL);
+    return CL_MovieDrainVideo();
+}
+
+static bool CL_MovieFlushAudio(void) {
+    if (!cl_movie.audio_codec) return true;
+    if (!cl_movie.audio_flushed) {
+        int const result = avcodec_send_packet(cl_movie.audio_codec, NULL);
         if (result >= 0 || result == AVERROR_EOF) cl_movie.audio_flushed = true;
     }
-    return CL_MovieDrainVideo() && CL_MovieDrainAudio();
+    return CL_MovieDrainAudio();
+}
+
+static bool CL_MovieAudioReady(void) {
+    return !cl_movie.audio_codec || S_StreamBufferedFrames(S_STREAM_MOVIE) >= CL_MOVIE_AUDIO_TARGET_FRAMES;
+}
+
+/* The sound that lies in a file of its own. */
+static bool CL_MoviePumpAudio(void) {
+    if (!cl_movie.audio_codec) return true;
+    if (!CL_MovieDrainAudio()) return false;
+    while (!cl_movie.audio_eof && !CL_MovieAudioReady()) {
+        if (av_read_frame(cl_movie.audio_format, cl_movie.packet) < 0) {
+            cl_movie.audio_eof = true;
+            break;
+        }
+        int const result = cl_movie.packet->stream_index == cl_movie.audio_stream
+            ? avcodec_send_packet(cl_movie.audio_codec, cl_movie.packet) : 0;
+        av_packet_unref(cl_movie.packet);
+        if (result < 0 && result != AVERROR(EAGAIN) && result != AVERROR_INVALIDDATA)
+            return CL_MovieFault("giving the decoder sound", result);
+        if (!CL_MovieDrainAudio()) return false;
+    }
+    return !cl_movie.audio_eof || CL_MovieFlushAudio();
 }
 
 static bool CL_MoviePump(void) {
+    bool const together = cl_movie.audio_format == cl_movie.format;
     int guard = 0;
 
-    if (!CL_MovieDrainVideo() || !CL_MovieDrainAudio()) return false;
+    if (!CL_MovieDrainVideo()) return false;
+    if (together && !CL_MovieDrainAudio()) return false;
+    if (!together && !CL_MoviePumpAudio()) { /* a sound that lies in its own file takes no picture with it */
+        CL_MovieLogFault(cl_movie.source_path, "it goes on without its sound");
+        avcodec_free_context(&cl_movie.audio_codec);
+    }
     while (!cl_movie.demux_eof && guard++ < 128) {
         int result;
-        bool video_ready = cl_movie.frame_count >= CL_MOVIE_VIDEO_QUEUE;
-        bool audio_ready = !cl_movie.audio_codec || S_StreamBufferedFrames(S_STREAM_MOVIE) >= CL_MOVIE_AUDIO_TARGET_FRAMES;
 
-        if (video_ready || (cl_movie.frame_count > 0 && audio_ready)) break;
+        if (cl_movie.frame_count >= CL_MOVIE_VIDEO_QUEUE) break;
+        if (together && cl_movie.frame_count > 0 && CL_MovieAudioReady()) break;
         result = av_read_frame(cl_movie.format, cl_movie.packet);
         if (result < 0) {
+            if (result != AVERROR_EOF) CL_MovieFault("reading a packet", result);
             cl_movie.demux_eof = true;
             break;
         }
         if (cl_movie.packet->stream_index == cl_movie.video_stream) {
             result = avcodec_send_packet(cl_movie.video_codec, cl_movie.packet);
+            cl_movie.packets++;
             av_packet_unref(cl_movie.packet);
-            if (result < 0 && result != AVERROR(EAGAIN)) return false;
+            if (result < 0 && result != AVERROR(EAGAIN)) return CL_MovieFault("giving the decoder a picture", result);
             if (!CL_MovieDrainVideo()) return false;
-        } else if (cl_movie.packet->stream_index == cl_movie.audio_stream && cl_movie.audio_codec) {
+        } else if (together && cl_movie.packet->stream_index == cl_movie.audio_stream && cl_movie.audio_codec) {
             result = avcodec_send_packet(cl_movie.audio_codec, cl_movie.packet);
             av_packet_unref(cl_movie.packet);
             if (result < 0 && result != AVERROR(EAGAIN)) return false;
@@ -464,21 +602,136 @@ static bool CL_MoviePump(void) {
             av_packet_unref(cl_movie.packet);
         }
     }
-    if (cl_movie.demux_eof) return CL_MovieFlushDecoders();
-    return true;
+    if (!cl_movie.demux_eof) return true;
+    return CL_MovieFlushVideo() && (!together || CL_MovieFlushAudio());
 }
 
 static void CL_MoviePresentFrames(void) {
-    uint32_t elapsed = SDL_GetTicks() - cl_movie.start_ticks;
+    uint32_t const elapsed = SDL_GetTicks() - cl_movie.start_ticks;
+    uint32_t taken = 0;
 
     while (cl_movie.frame_count) {
         clMovieVideoFrame_t *frame = &cl_movie.frames[cl_movie.frame_head];
         if ((uint32_t)frame->pts_ms > elapsed && cl_movie.current_valid) break;
-        memcpy(cl_movie.current_rgba, frame->rgba, (size_t)cl_movie.width * cl_movie.height * 4);
+        uint8_t *const shown = cl_movie.current_rgba;
+        cl_movie.current_rgba = frame->rgba, frame->rgba = shown;
         cl_movie.current_valid = true;
         cl_movie.frame_head = (cl_movie.frame_head + 1) % CL_MOVIE_VIDEO_QUEUE;
         cl_movie.frame_count--;
+        taken++;
     }
+    if (taken) cl_movie.frames_shown++, cl_movie.frames_late += taken - 1;
+}
+
+static void CL_MovieOpenAudio(void) {
+    PATHSTR path;
+    int stream = av_find_best_stream(cl_movie.format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+
+    cl_movie.audio_format = cl_movie.format;
+    if (stream < 0) {
+        CL_MovieSideFile(cl_movie.source_path, "Audio", ".ogg", path, sizeof(path));
+        if (!CL_MovieOpenInput(path, &cl_movie.audio_format, &cl_movie.audio_file)) {
+            cl_movie.audio_format = cl_movie.format;
+            fprintf(stderr, "Movie %s: it has no sound, and there is no %s\n", cl_movie.source_path, path);
+            return;
+        }
+        if (avformat_find_stream_info(cl_movie.audio_format, NULL) >= 0)
+            stream = av_find_best_stream(cl_movie.audio_format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+    }
+    if (CL_MovieOpenCodec(cl_movie.audio_format, stream, 1, &cl_movie.audio_codec)) cl_movie.audio_stream = stream;
+    else fprintf(stderr, "Movie %s: its sound cannot be decoded\n", cl_movie.source_path);
+}
+
+static void CL_MovieOpenCaptions(void) {
+    PATHSTR path;
+    string_t text;
+
+    if (!Cvar_Integer("cl_subtitles", 1)) return;
+    CL_MovieSideFile(cl_movie.source_path, "Captions", ".srt", path, sizeof(path));
+    if (!FS_FileExists(path) || !(text = FS_ReadFileIntoString(path))) return;
+    cl_movie.captions = CL_ParseCaptions(text, &cl_movie.caption_count);
+    FS_FreeFileString(text);
+    if (cl_movie.captions) cl_movie.caption_font = re.LoadFont("Fonts\\FRIZQT__.TTF", (uint32_t)(CL_CAPTION_SIZE * 1000.0f + 0.5f));
+}
+
+/* Says why in the log: the screen the player clicked on has no place for it. */
+static bool CL_MovieFailed(cstring_t path, cstring_t why) {
+    if (cl_movie_fault.step) CL_MovieLogFault(path, "being opened");
+    fprintf(stderr, "Movie %s: %s\n", path, why);
+    CON_printf("Movie %s: %s", path, why);
+    CL_MovieClose();
+    return false;
+}
+
+/* One way to play a movie. */
+typedef struct {
+    cstring_t name;
+    int threads; /* of the picture's decoder; 0 is one per core */
+    uint32_t width; /* the picture file to look for; 0 is the window's */
+} clMovieWay_t;
+
+static bool CL_MovieOpenWay(cstring_t path, clMovieWay_t const *way) {
+    PATHSTR video;
+    int stream;
+
+    memset(&cl_movie, 0, sizeof(cl_movie));
+    snprintf(cl_movie.source_path, sizeof(cl_movie.source_path), "%s", path);
+    cl_movie.video_stream = cl_movie.audio_stream = -1;
+    cl_movie.video_pts_origin = AV_NOPTS_VALUE;
+    if (!CL_MovieVideoFile(path, way->width ? way->width : (uint32_t)re.GetWindowSize().width, video, sizeof(video)))
+        return CL_MovieFailed(path, "not found");
+    av_log_set_level(AV_LOG_ERROR);
+    av_log_set_callback(CL_MovieLibavSays);
+    if (!CL_MovieOpenInput(video, &cl_movie.format, &cl_movie.video_file) ||
+        avformat_find_stream_info(cl_movie.format, NULL) < 0)
+        return CL_MovieFailed(video, "cannot be opened");
+    stream = av_find_best_stream(cl_movie.format, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+    if (!CL_MovieOpenCodec(cl_movie.format, stream, way->threads, &cl_movie.video_codec))
+        return CL_MovieFailed(video, "it has no picture that can be decoded");
+    cl_movie.video_stream = stream;
+    CL_MovieOpenAudio();
+    CL_MovieOpenCaptions();
+    cl_movie.packet = av_packet_alloc();
+    cl_movie.video_frame = av_frame_alloc();
+    cl_movie.audio_frame = av_frame_alloc();
+    if (!cl_movie.packet || !cl_movie.video_frame || !cl_movie.audio_frame) return CL_MovieFailed(video, "out of memory");
+    cl_movie.frame_duration_ms = CL_MovieFrameDuration();
+    /* The one before it in a list may have silenced the music already. */
+    if (!CL_MusicIsSuspended()) CL_MusicSuspend(), cl_movie.music_suspended = true;
+    S_StopAllSounds();
+    S_StreamStart(S_STREAM_MOVIE);
+    cl_movie.active = true;
+    if (!CL_MoviePump() || cl_movie.frame_count == 0) {
+        CL_MovieLogFault(video, way->name);
+        return CL_MovieFailed(video, "cannot be decoded");
+    }
+    cl_movie.start_ticks = cl_movie.update_ticks = SDL_GetTicks(); /* the first pictures may have taken a while */
+    CL_MoviePresentFrames();
+    fprintf(stderr, "Movie %s: %ux%u, %s sound, %u captions, %s\n", video, cl_movie.width, cl_movie.height,
+            cl_movie.audio_codec ? "with" : "without", cl_movie.caption_count, way->name);
+    return true;
+}
+
+static bool CL_MovieOpen(cstring_t path) {
+    static clMovieWay_t const ways[] = {
+        { "decoded on every core", 0, 0 }, { "decoded on one core", 1, 0 }, { "decoded on one core, the small picture", 1, 640 },
+    };
+    PATHSTR video;
+    if (!CL_MovieVideoFile(path, (uint32_t)re.GetWindowSize().width, video, sizeof(video)))
+        return CL_MovieOpenWay(path, ways); /* says that there is none */
+    FOR_LOOP(i, sizeof(ways) / sizeof(*ways)) {
+        cl_movie_fault.step = NULL, cl_movie_fault.error = 0;
+        if (CL_MovieOpenWay(path, ways + i)) return true;
+    }
+    return false;
+}
+
+/* Starts the first movie left in the list that can be played. */
+static bool CL_MovieNext(void) {
+    PATHSTR path;
+    if (cl_movie.active) CL_MovieClose();
+    while (CL_MovieTakeName(cl_movie_list, path, sizeof(path))) if (CL_MovieOpen(path)) return true;
+    return false;
 }
 #endif
 
@@ -490,6 +743,7 @@ void CL_MovieInit(void) {
  * disconnect, session replacement and client shutdown. Session pause and
  * deferred actions remain owned by cl_main.c, not by this renderer. */
 void CL_MovieCancel(void) {
+    cl_movie_list[0] = '\0';
     CL_ModelCinematicClose();
 #ifdef BZ_FFMPEG
     if (cl_movie.active) CL_MovieClose();
@@ -503,71 +757,17 @@ void CL_MovieShutdown(void) {
     CL_MovieCancel();
 }
 
+/* One movie, or several one after another with ';' between them. A model (.mdl, .mdx) plays as a model cinematic. */
 bool CL_PlayMovie(cstring_t path) {
+    cstring_t const dot = path ? strrchr(path, '.') : NULL;
+    if (!path || !*path) return false;
+    if (dot && (!strcasecmp(dot, ".mdl") || !strcasecmp(dot, ".mdx"))) return CL_PlayModelCinematic(path);
 #ifndef BZ_FFMPEG
-    CON_printf("Skipping movie %s: playback is disabled in this build (rebuild with FFMPEG=1).", path ? path : "");
+    CON_printf("Skipping movie %s: playback is disabled in this build (rebuild with FFMPEG=1).", path);
     return false;
 #else
-#if LIBAVFORMAT_VERSION_MAJOR >= 59
-    AVCodec const *video_decoder;
-#else
-    AVCodec *video_decoder;
-#endif
-    int video_stream;
-    int audio_stream;
-
-    if (!path || !*path) return false;
-    if (cl_movie.active) CL_MovieClose();
-    memset(&cl_movie, 0, sizeof(cl_movie));
-    snprintf(cl_movie.source_path, sizeof(cl_movie.source_path), "%s", path);
-    cl_movie.video_stream = -1;
-    cl_movie.audio_stream = -1;
-    cl_movie.video_pts_origin = AV_NOPTS_VALUE;
-    if (!CL_MovieResolveDiskPath(path)) {
-        CON_printf("Movie not found: %s", path);
-        CL_MovieClose();
-        return false;
-    }
-
-    av_log_set_level(AV_LOG_ERROR);
-    if (avformat_open_input(&cl_movie.format, cl_movie.disk_path, NULL, NULL) < 0 ||
-        avformat_find_stream_info(cl_movie.format, NULL) < 0) {
-        CON_printf("Unable to open movie: %s", path);
-        CL_MovieClose();
-        return false;
-    }
-    video_stream = av_find_best_stream(cl_movie.format, AVMEDIA_TYPE_VIDEO, -1, -1, &video_decoder, 0);
-    if (video_stream < 0 || !CL_MovieOpenCodec(video_stream, &cl_movie.video_codec)) {
-        CON_printf("Movie has no supported video stream: %s", path);
-        CL_MovieClose();
-        return false;
-    }
-    cl_movie.video_stream = video_stream;
-    audio_stream = av_find_best_stream(cl_movie.format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
-    if (audio_stream >= 0 && CL_MovieOpenCodec(audio_stream, &cl_movie.audio_codec)) {
-        cl_movie.audio_stream = audio_stream;
-    }
-    cl_movie.packet = av_packet_alloc();
-    cl_movie.video_frame = av_frame_alloc();
-    cl_movie.audio_frame = av_frame_alloc();
-    if (!cl_movie.packet || !cl_movie.video_frame || !cl_movie.audio_frame) {
-        CL_MovieClose();
-        return false;
-    }
-    cl_movie.frame_duration_ms = CL_MovieFrameDuration();
-    CL_MusicSuspend();
-    cl_movie.music_suspended = true;
-    S_StopAllSounds();
-    S_StreamStart(S_STREAM_MOVIE);
-    cl_movie.start_ticks = SDL_GetTicks();
-    cl_movie.active = true;
-    if (!CL_MoviePump() || cl_movie.frame_count == 0) {
-        CON_printf("Unable to decode movie: %s", path);
-        CL_MovieClose();
-        return false;
-    }
-    CL_MoviePresentFrames();
-    return true;
+    snprintf(cl_movie_list, sizeof(cl_movie_list), "%s", path);
+    return CL_MovieNext();
 #endif
 }
 
@@ -578,18 +778,30 @@ bool CL_MovieActive(void) {
 void CL_MovieUpdate(void) {
     CL_ModelCinematicUpdate();
 #ifdef BZ_FFMPEG
+    uint32_t const began = SDL_GetTicks();
     if (!cl_movie.active) return;
+    if (began - cl_movie.update_ticks > CL_MOVIE_PAUSE_MS) cl_movie.start_ticks += began - cl_movie.update_ticks;
+    cl_movie.update_ticks = began;
     CL_MoviePresentFrames();
     if (!CL_MoviePump()) {
-        CON_printf("Movie decode failed: %s", cl_movie.source_path);
-        CL_MovieClose();
+        CL_MovieLogFault(cl_movie.source_path, "while it played");
+        CL_MovieNext();
         return;
     }
     CL_MoviePresentFrames();
-    if (cl_movie.demux_eof && cl_movie.frame_count == 0 && S_StreamBufferedFrames(S_STREAM_MOVIE) == 0) {
-        CL_MovieClose();
-    }
+    cl_movie.worst_ms = MAX(cl_movie.worst_ms, SDL_GetTicks() - began);
+    if (cl_movie.demux_eof && cl_movie.frame_count == 0 && S_StreamBufferedFrames(S_STREAM_MOVIE) == 0) CL_MovieNext();
 #endif
+}
+
+static void CL_MovieDrawCaption(rect_t const *scene) {
+    clCaption_t const *caption = CL_CaptionAt(cl_movie.captions, cl_movie.caption_count, SDL_GetTicks() - cl_movie.start_ticks);
+    if (!caption || !cl_movie.caption_font) return;
+    float const bottom = scene->y + scene->h - CL_CAPTION_ABOVE;
+    re.DrawText(&MAKE(drawText_t, .font = cl_movie.caption_font, .text = caption->text,
+                      .rect = { scene->x, scene->y, scene->w, bottom - scene->y }, .color = COLOR32_WHITE,
+                      .textWidth = scene->w, .halign = FONT_JUSTIFYCENTER, .valign = FONT_JUSTIFYBOTTOM,
+                      .shadowOffset = { 0.001f, 0.001f }, .shadowColor = COLOR32_BLACK));
 }
 
 void CL_MovieDraw(void) {
@@ -621,6 +833,7 @@ void CL_MovieDraw(void) {
                                 .height = cl_movie.height,
                                 .pixels = cl_movie.current_rgba,
                                 .screen = movie));
+    CL_MovieDrawCaption(&scene);
 }
 
 bool CL_MovieKeyEvent(keyCode_t key, bool down) {
@@ -631,7 +844,7 @@ bool CL_MovieKeyEvent(keyCode_t key, bool down) {
     if (!cl_movie.active) return false;
     if (down && key == K_ESCAPE) {
 #ifdef BZ_FFMPEG
-        CL_MovieClose();
+        CL_MovieNext(); /* skips this one; the next key the next */
 #else
         cl_movie.active = false;
 #endif

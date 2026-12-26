@@ -166,8 +166,26 @@ def module_flags(name):
     return flags
 
 
+# Folders that a compiler takes from its environment, meant for the PC's own (tools/nx/env.sh sets some). GCC looks in
+# CPATH before any -isystem folder, so the console's program once had the PC's FFmpeg 8 headers over FFmpeg 7.1's library.
+PC_FOLDERS = ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "LIBRARY_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX")
+
+
 def run(command, **options):
     return subprocess.run([str(part) for part in command], cwd=ROOT, env=dict(os.environ, DEVKITPRO=PRO.as_posix()), **options)
+
+
+def run_cross(command):
+    """A compile or link for the console, which must not see the PC's headers and libraries."""
+    env = {name: value for name, value in os.environ.items() if name not in PC_FOLDERS}
+    return subprocess.run([str(part) for part in command], cwd=ROOT, env=dict(env, DEVKITPRO=PRO.as_posix()),
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+
+
+def strangers(needs):
+    """Headers that are neither this tree's nor devkitPro's."""
+    homes = [ROOT.resolve(), PRO.resolve()]
+    return [p for p in needs if not any(home in (ROOT / p).resolve().parents for home in homes)]
 
 
 def compile_module(name, files, out, flags):
@@ -179,13 +197,14 @@ def compile_module(name, files, out, flags):
     if obj.exists() and dep.exists():
         needs = needs_of(dep)
         built = obj.stat().st_mtime
-        if all((ROOT / p).exists() and (ROOT / p).stat().st_mtime <= built for p in needs):
+        if all((ROOT / p).exists() and (ROOT / p).stat().st_mtime <= built for p in needs) and not strangers(needs):
             return name, True, ""
-    done = run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    done = run_cross(command)
     log.write_text(done.stdout)
-    if done.returncode:
+    foreign = strangers(needs_of(dep)) if not done.returncode else []
+    if done.returncode or foreign:
         obj.unlink(missing_ok=True)
-    return name, done.returncode == 0, done.stdout
+    return name, done.returncode == 0 and not foreign, done.stdout + "".join("error: a header of the PC: {}\n".format(p) for p in foreign)
 
 
 def check_counter(elf):
@@ -236,7 +255,7 @@ def main():
             "-L" + str(PORTLIBS / "switch2/lib"), "-L" + str(OUNCE / "lib"), "-L" + str(PORTLIBS / "switch/lib"),
             "-Wl,--start-group", *["-l" + lib for lib in libs], *EXTRA_LIBS, "-Wl,--end-group",
             "-lvulkan", "-lnx", "-lm"]
-    done = run(link, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    done = run_cross(link)
     (out / "link.log").write_text(done.stdout)
     if done.returncode:
         missing = sorted(set(re.findall(r"undefined reference to `([^']+)'", done.stdout)))
