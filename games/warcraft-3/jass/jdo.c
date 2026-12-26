@@ -1061,6 +1061,12 @@ static bool jass_coroutine_callstatement(jass_t *j, jasscoroutine_t *co, token_t
     return true;
 }
 
+/* `not Function(...)`: the condition's one call is the argument of __not. */
+static bool jass_conditionnegated(token_t const *condition) {
+    return condition->type == TT_CALL && condition->primary && !strcmp(condition->primary, "__not") &&
+           condition->args && !condition->args->next;
+}
+
 /* Keep a sleeping JASS function used as an if condition on the coroutine
  * stack. This handles direct calls and the common.ai `not Function(...)` form.
  * A condition that differs per player runs the chain in each player's context (jass_runperplayerif).
@@ -1069,7 +1075,6 @@ static bool jass_coroutine_schedule_if(jass_t *j, jasscoroutine_t *co, token_t c
     while (branch) {
         token_t const *condition = branch->condition;
         token_t const *call = condition;
-        bool negate = false;
         jassFunc_t const *func;
 
         if (!condition) {
@@ -1078,11 +1083,8 @@ static bool jass_coroutine_schedule_if(jass_t *j, jasscoroutine_t *co, token_t c
             return true;
         }
         if (branch->body || branch->elseblock) jass_charge(j, 1);
-        if (call->type == TT_CALL && call->primary && !strcmp(call->primary, "__not") &&
-            call->args && !call->args->next) {
-            call = call->args;
-            negate = true;
-        }
+        bool const negate = jass_conditionnegated(condition);
+        if (negate) call = condition->args;
         func = call->type == TT_CALL && call->primary ? find_function(j, call->primary) : NULL;
         if (func && !func->native && !func->nativefunc) {
             if (negate) jass_charge(j, 1);
@@ -3234,7 +3236,7 @@ static bool jass_snapshot_identified_ok(cstring_t kind, uint32_t encoding) {
     static cstring_t const host[] = {
         "group", "timer", "trigger", "unit", "item", "destructable", "widget", "effect", "dialog", "button",
         "multiboard", "multiboarditem", "leaderboard", "quest", "questitem", "region", "hashtable",
-        "timerdialog", "event", "fogmodifier", "triggercondition", "triggeraction", "player"
+        "timerdialog", "event", "fogmodifier", "triggercondition", "triggeraction", "player", "minimapicon"
     };
     if (jass_snapshot_functionhandle(kind))
         return encoding == JASS_SNAPSHOT_HANDLE_NULL || encoding == JASS_SNAPSHOT_HANDLE_FUNCTION;
@@ -3581,11 +3583,13 @@ static bool jass_snapshot_writecoroutines(jass_t *j, jassSnapshot_t *snapshot) {
             !jass_snapshot_io(snapshot, &frames, sizeof(frames))) return false;
         FOR_EACH_LIST(jassCoroutineframe_t const, frame, co->frames) {
             uint32_t body = jass_snapshot_tokenid(j, frame->body), pc = jass_snapshot_tokenid(j, frame->pc);
+            /* Only a loop counts its turns, so a condition's answer has that field. */
+            uint32_t const count = frame->type == JASS_FRAME_IF_CONDITION ? frame->condition_mask : frame->loop_count;
             if ((frame->body && body == UINT32_MAX) || (frame->pc && pc == UINT32_MAX) ||
                 !jass_snapshot_io(snapshot, (void *)&frame->type, sizeof(frame->type)) ||
                 !jass_snapshot_writefunc(j, snapshot, frame->func) ||
                 !jass_snapshot_io(snapshot, &body, sizeof(body)) || !jass_snapshot_io(snapshot, &pc, sizeof(pc)) ||
-                !jass_snapshot_io(snapshot, (void *)&frame->loop_count, sizeof(frame->loop_count)) ||
+                !jass_snapshot_io(snapshot, (void *)&count, sizeof(count)) ||
                 !jass_snapshot_writedict(j, snapshot, frame->locals)) return false;
         }
     }
@@ -3612,6 +3616,18 @@ static bool jass_snapshot_readheld(jassSnapshot_t *snapshot, jasscoroutine_t *co
     return true;
 }
 
+/* A function called as an if's condition waits above the frame that takes its answer. The save has no word of `not` or
+ * of who wants the answer: the script and the frames tell. `above` is NULL when the function has returned already. */
+static bool jass_snapshot_readcondition(jassCoroutineframe_t *frame, jassCoroutineframe_t *above) {
+    if (frame->type != JASS_FRAME_IF_CONDITION) return true;
+    if (!frame->body || !frame->body->condition || (above && above->type != JASS_FRAME_FUNCTION)) return false;
+    frame->negate_condition = jass_conditionnegated(frame->body->condition);
+    frame->condition_mask = frame->loop_count;
+    frame->loop_count = 0;
+    if (above) above->return_boolean = true;
+    return true;
+}
+
 static void jass_snapshot_markarguments(jassCoroutineframe_t *frame) {
     if (!frame->func) return;
     FOR_EACH_LIST(jassarg_t const, arg, frame->func->args)
@@ -3624,7 +3640,7 @@ static bool jass_snapshot_readcoroutines(jass_t *j, jassSnapshot_t *snapshot, ja
     FOR_LOOP(i, count) {
         jass_t *state = JASSALLOC(jass_t);
         jasscoroutine_t *co = JASSALLOC(jasscoroutine_t);
-        jassCoroutineframe_t * *tail = &co->frames;
+        jassCoroutineframe_t * *tail = &co->frames, *above = NULL;
         uint32_t remaining, frames;
         memcpy(state, j, sizeof(*state));
         jass_reset_cloned_state(state);
@@ -3641,7 +3657,7 @@ static bool jass_snapshot_readcoroutines(jass_t *j, jassSnapshot_t *snapshot, ja
             jassCoroutineframe_t *frame = JASSALLOC(jassCoroutineframe_t);
             uint32_t body, pc;
             memset(frame, 0, sizeof(*frame));
-            if (!jass_snapshot_io(snapshot, &frame->type, sizeof(frame->type)) || frame->type > JASS_FRAME_LOOP ||
+            if (!jass_snapshot_io(snapshot, &frame->type, sizeof(frame->type)) || frame->type > JASS_FRAME_IF_CONDITION ||
                 !jass_snapshot_readfunc(j, snapshot, &frame->func) ||
                 !jass_snapshot_io(snapshot, &body, sizeof(body)) || !jass_snapshot_io(snapshot, &pc, sizeof(pc)) ||
                 !jass_snapshot_io(snapshot, &frame->loop_count, sizeof(frame->loop_count)) ||
@@ -3651,10 +3667,10 @@ static bool jass_snapshot_readcoroutines(jass_t *j, jassSnapshot_t *snapshot, ja
             jass_snapshot_markarguments(frame);
             frame->body = jass_snapshot_token(j, body); frame->pc = jass_snapshot_token(j, pc);
             if ((body != UINT32_MAX && !frame->body) || (pc != UINT32_MAX && !frame->pc) ||
-                (frame->type == JASS_FRAME_FUNCTION && !frame->func)) {
+                (frame->type == JASS_FRAME_FUNCTION && !frame->func) || !jass_snapshot_readcondition(frame, above)) {
                 jass_free_frame(co, frame); jass_free_coroutine(co); return false;
             }
-            *tail = frame; tail = &frame->next;
+            *tail = above = frame; tail = &frame->next;
         }
         co->timed = jass_snapshot_scriptwait(co->frames);
         PUSH_BACK(jasscoroutine_t, co, *list);

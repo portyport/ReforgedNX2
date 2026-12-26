@@ -137,7 +137,8 @@ SDL_Surface *SDL_CreateRGBSurfaceWithFormatFrom(void *pixels, int w, int h, int 
 }
 void SDL_FreeSurface(SDL_Surface *surface) { free(surface); }
 
-/* A field that takes text opens the system's keyboard once, unless a real one is there. */
+/* A field that takes text opens the system's keyboard once, unless a real one is there. Put away without a word, or not
+ * there at all, it sends Cancel: the chat closes then. */
 void SDL_StartTextInput(void) { if (!text_active) text_active = text_asked = true; }
 void SDL_StopTextInput(void) { text_active = text_asked = false; }
 SDL_bool SDL_IsTextInputActive(void) { return text_active ? SDL_TRUE : SDL_FALSE; }
@@ -154,12 +155,19 @@ void NX_RunKeyboard(void) {
     char text[256] = "";
     if (!text_asked) return;
     text_asked = false;
-    if (NX_HasKeyboard() || R_FAILED(swkbdCreate(&config, 0))) return;
+    if (NX_HasKeyboard()) return;
+    if (R_FAILED(swkbdCreate(&config, 0))) {
+        PushKey(SDL_SCANCODE_CANCEL, SDLK_CANCEL);
+        return;
+    }
     swkbdConfigMakePresetDefault(&config);
     swkbdConfigSetStringLenMax(&config, 120);
     Result const shown = swkbdShow(&config, text, sizeof(text));
     swkbdClose(&config);
-    if (R_FAILED(shown) || !text[0]) return;
+    if (R_FAILED(shown) || !text[0]) {
+        PushKey(SDL_SCANCODE_CANCEL, SDLK_CANCEL);
+        return;
+    }
     for (char const *at = text; *at;) {
         SDL_Event event = { .text = { .type = SDL_TEXTINPUT, .timestamp = SDL_GetTicks() } };
         size_t length = strnlen(at, SDL_TEXTINPUTEVENT_TEXT_SIZE - 1);

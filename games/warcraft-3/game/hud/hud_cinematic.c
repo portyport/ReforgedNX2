@@ -26,12 +26,22 @@
 #define WC3_MESSAGE_SECONDS_PER_CHAR 0.1f // seconds per character of the resolved text; retail's automatic duration
 #define WC3_MESSAGE_BASE_DURATION 3.0f // seconds; retail's automatic duration for an empty message
 
+/* The length of a quotation mark at `text`, straight or curly, or 0. */
+static size_t UI_QuoteLength(cstring_t text) {
+    if (*text == '"') return 1;
+    return strncmp(text, "\xe2\x80\x9c", 3) && strncmp(text, "\xe2\x80\x9d", 3) ? 0 : 3;
+}
+
 /* The length of an acting note at `text`, or 0. Reforged's campaigns mark a line's mood for the speaker's face:
- * "[Angry type=tt v1=4.0]...[/Angry]". Other brackets are the map's own words. */
+ * "[Angry type=tt v1=4.0]...[/Angry]", in two maps of 3.0.1 with straight or curly quotes around the mood, once with
+ * only the first, and "[Ogre2 type=quad]". Other brackets are the map's own words. */
 static size_t UI_ActingNote(cstring_t text) {
     size_t const word = text[0] == '[' ? 1 + (text[1] == '/') : 0;
-    size_t const end = word + (word ? strspn(text + word, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") : 0);
-    if (end == word) return 0;
+    size_t const mood = word ? word + UI_QuoteLength(text + word) : 0;
+    if (!word || !isalpha((unsigned char)text[mood])) return 0;
+    size_t end = mood;
+    while (isalnum((unsigned char)text[end])) end++;
+    end += UI_QuoteLength(text + end);
     if (word == 2) return text[end] == ']' ? end + 1 : 0;
     if (strncmp(text + end, " type=", 6)) return 0;
     size_t const close = end + strcspn(text + end, "]");

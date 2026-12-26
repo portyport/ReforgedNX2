@@ -37,6 +37,7 @@ static bool CL_MouseOverGameplayUIAt(int x, int y);
 static void CL_UpdateHover(float x, float y);
 static void CL_ZoomSteps(float steps, bool block_over_ui);
 static void CL_InputKeyEvent(keyCode_t key, uint32_t mods, bool down, uint32_t time);
+static void CL_ChatClose(bool send);
 static void CL_GamepadDispatchPointer(uint32_t type, uint8_t button, int x, int y);
 #ifndef __EMSCRIPTEN__
 static SDL_JoystickID CL_GamepadInstance(void);
@@ -302,6 +303,14 @@ static bool CL_PadStartJoins(int key) {
     return true;
 }
 
+/* An open chat line takes the buttons that end it: A and + send, B, X and - close. */
+static bool CL_PadChatKey(int key) {
+    bool const send = key == K_JOY_A || key == K_JOY_START;
+    if (!CL_ChatActive() || (!send && key != K_JOY_B && key != K_JOY_X && key != K_JOY_BACK)) return false;
+    CL_ChatClose(send);
+    return true;
+}
+
 /* Run the bound command for a controller key, pairing each down with one up. */
 static void CL_GamepadKey(int key, bool down, uint32_t ts) {
     if (key < 0 || key >= MAX_KEYS || CL_ScriptPadButton(key, down)) return;
@@ -313,7 +322,7 @@ static void CL_GamepadKey(int key, bool down, uint32_t ts) {
         return;
     }
     if (down) pad_speaks = true;
-    if (down && CL_PadStartJoins(key)) return;
+    if (down && (CL_PadChatKey(key) || CL_PadStartJoins(key))) return;
     CL_GamepadRunBound(key, down, ts);
 }
 
@@ -2622,7 +2631,6 @@ static void CL_InputKeyboard(SDL_KeyboardEvent const *event) {
 }
 
 static void CL_ChatOpen(uint32_t mode);
-static void CL_ChatClose(bool send);
 static void CL_ChatTextInput(cstring_t text);
 static void CL_ChatKey(SDL_Keycode sym);
 
@@ -3090,7 +3098,7 @@ static void CL_ChatKey(SDL_Keycode sym) {
     size_t used = strlen(chat_text);
     switch (sym) {
         case SDLK_RETURN: case SDLK_KP_ENTER: CL_ChatClose(true); break;
-        case SDLK_ESCAPE: CL_ChatClose(false); break;
+        case SDLK_ESCAPE: case SDLK_CANCEL: CL_ChatClose(false); break; /* Cancel: the screen keyboard was put away */
         case SDLK_BACKSPACE:
             /* Step over UTF-8 continuation bytes so Polish letters erase whole. */
             while (used && ((unsigned char)chat_text[used - 1] & 0xC0) == 0x80) used--;
@@ -3954,6 +3962,32 @@ TEST(client_input, message_mode_is_opened_by_game_binding) {
     if (add_command) Cmd_RemoveCommand("messagemode");
     cls.state = old_state; cls.key_dest = old_dest; cl.playerstate.client_ui_state = old_ui;
     input.focus = old_focus;
+}
+
+/* A chat line without a keyboard, as on a Switch 2 after its screen keyboard was put away, had no way out. */
+TEST(client_input, controller_ends_an_open_chat_line) {
+    static struct { int key; bool send; } const ends[] = {
+        { K_JOY_B, false }, { K_JOY_X, false }, { K_JOY_BACK, false }, { K_JOY_A, true }, { K_JOY_START, true },
+    };
+    int const old_state = cls.state, old_dest = cls.key_dest, old_ui = cl.playerstate.client_ui_state;
+    sizeBuf_t const old_message = cls.netchan.message;
+    uint8_t data[64];
+    cls.state = ca_active; cl.playerstate.client_ui_state = CLIENT_UI_GAME;
+    FOR_LOOP(i, sizeof(ends) / sizeof(*ends)) {
+        SZ_Init(&cls.netchan.message, data, sizeof(data));
+        CL_ChatOpen(0);
+        CL_ChatTextInput("hi");
+        CL_GamepadKey(ends[i].key, true, 10);
+        T_ASSERT(!CL_ChatActive());
+        T_EQ(cls.netchan.message.cursize > 0, ends[i].send);
+        T_ASSERT(!gamepad_bind_held[ends[i].key][0] && !gamepad.start); /* and does nothing else */
+        CL_GamepadKey(ends[i].key, false, 20);
+    }
+    CL_ChatOpen(0);
+    CL_ChatKey(SDLK_CANCEL);
+    T_ASSERT(!CL_ChatActive());
+    cls.netchan.message = old_message;
+    cls.state = old_state; cls.key_dest = old_dest; cl.playerstate.client_ui_state = old_ui;
 }
 
 /* 1.29.2's F12 opens the Message Log ("Log (F12)" on the top bar) and Print Screen takes the screenshot (#1872). The

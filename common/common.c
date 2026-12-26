@@ -2586,9 +2586,11 @@ static void Com_Map_f(void) {
 }
 
 static void Com_LoadGame_f(void) {
-    PATHSTR map;
+    PATHSTR map, name;
     if (Cmd_Argc() != 2) { fprintf(stderr, "usage: load <name>\n"); return; }
-    if (!SV_GetSaveMap(Cmd_Argv(1), map, sizeof(map))) return;
+    /* A copy: the loading screen lets go of held buttons, whose "-" commands take the arguments' place. */
+    strlcpy(name, Cmd_Argv(1), sizeof(name));
+    if (!SV_GetSaveMap(name, map, sizeof(map))) return;
     if (!Cvar_Integer("dedicated", 0)) {
         CL_SetGameplayBindings();
         /* Q2 CL_Changing_f: plaque + ca_connected. Do not CL_Connect; Q2 SV_Map
@@ -2599,20 +2601,22 @@ static void Com_LoadGame_f(void) {
      * ClearWorld, ReadLevel, then reconnect. SV_LoadGame maps so JASS main()
      * rebuilds registries, then ReadGame immediately — before PrepRefresh/begin.
      * SV_Map already sent loopback client_connect (the reconnect). */
-    if (SV_LoadGame(Cmd_Argv(1), map) && !Cvar_Integer("dedicated", 0))
-        CL_ControlGroupsLoad(Cmd_Argv(1));
+    if (SV_LoadGame(name, map) && !Cvar_Integer("dedicated", 0))
+        CL_ControlGroupsLoad(name);
 }
 
 /* mpload <name>: a LAN lobby made from a multiplayer save starts it, at the countdown's last step (sv_lobby_load.c). */
 static void Com_LoadMultiplayerGame_f(void) {
     saveLobby_t lobby;
+    PATHSTR name;
     if (Cmd_Argc() != 2) { fprintf(stderr, "usage: mpload <name>\n"); return; }
-    if (!SV_ReadMultiplayerSave(Cmd_Argv(1), &lobby)) return;
+    strlcpy(name, Cmd_Argv(1), sizeof(name)); /* a copy, as in Com_LoadGame_f */
+    if (!SV_ReadMultiplayerSave(name, &lobby)) return;
     if (!Cvar_Integer("dedicated", 0)) {
         CL_SetGameplayBindings();
         CL_BeginLoadingMap(lobby.map);
     }
-    if (!SV_LoadMultiplayerGame(Cmd_Argv(1), lobby.map)) fprintf(stderr, "mpload: cannot load %s\n", Cmd_Argv(1));
+    if (!SV_LoadMultiplayerGame(name, lobby.map)) fprintf(stderr, "mpload: cannot load %s\n", name);
 }
 
 /* Run the in-engine test registry and exit with the failure count.  Tests are

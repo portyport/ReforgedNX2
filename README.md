@@ -119,7 +119,8 @@ It plays like a mouse and keyboard. The left stick is the mouse pointer, A and B
 | **L** (hold) | Same as Shift: queue up orders, or add units to the selection |
 | **R** (tap) | Switch to the next type of unit in your selection |
 | **+** | Game menu. Press it twice quickly for cheats (single-player only) |
-| **−** | Chat |
+| Hold **+**, then press D-pad up / down | Quick save / quick load (single-player only) |
+| **−** | Chat. **B** closes the message box |
 | Hold **L** / **ZL** / **ZR**, then press **+** | Quests / allies / message log |
 | **+** and **−** together | Quit the game |
 
