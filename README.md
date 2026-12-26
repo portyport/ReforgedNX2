@@ -120,9 +120,10 @@ It plays like a mouse and keyboard. The left stick is the mouse pointer, A and B
 | **R** (tap) | Switch to the next type of unit in your selection |
 | **+** | Game menu. Press it twice quickly for cheats (single-player only) |
 | Hold **+**, then press D-pad up / down | Quick save / quick load (single-player only) |
-| **−** | Chat. **B** closes the message box |
+| **−** | Chat, typed on the on-screen keyboard. **B** closes the message box |
 | Hold **L** / **ZL** / **ZR**, then press **+** | Quests / allies / message log |
 | **+** and **−** together | Quit the game |
+| **B** or **+** during a cinematic | Skip it |
 
 ### Skills and items
 
@@ -168,6 +169,10 @@ Hold **R** to use the eight control groups. Tap a group's button to select it, o
 | Group | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
 | **R** + | D-pad left | D-pad up | D-pad right | D-pad down | Y | X | A | B |
+
+### Custom maps that use the keyboard
+
+Some custom maps, like racing maps, are played with keyboard keys. In those, the D-pad is the arrow keys, the left stick is W, A, S and D, ZR is W and ZL is S.
 
 ### Changing the layout
 
