@@ -45,6 +45,9 @@ void R_BindClouds(void) {
         ri.MemFree(cover);
     }
     R_BindTexture(clouds, HD_UNIT_CLOUDS);
+    /* What is uploaded next goes to the unit in use: a change of the fog of war took the clouds' place for a frame, and
+     * the whole land flashed. */
+    R_ActiveTexture(GL_TEXTURE0);
 }
 
 void R_ShutdownClouds(void) { if (clouds) R_ReleaseTexture(clouds); clouds = NULL; }

@@ -157,16 +157,6 @@ static uint8_t MessageAlpha(messageLine_t const *line) {
     return (uint8_t)((WC3_MESSAGE_FADE_MS - past) * 255 / WC3_MESSAGE_FADE_MS);
 }
 
-static bool HasTransmission(gameClient_t *client) {
-    player_t *ps;
-
-    if (!client) return false;
-    ps = &client->ps;
-    return ps->cinematic_portrait ||
-           (ps->texts[PLAYERTEXT_SPEAKER] && ps->texts[PLAYERTEXT_SPEAKER][0]) ||
-           (ps->texts[PLAYERTEXT_DIALOGUE] && ps->texts[PLAYERTEXT_DIALOGUE][0]);
-}
-
 /* Take the running scene away: its speaker, line, portrait and both deadlines. A gameplay scene's subtitle is a game
  * text and stays. The scene's own end, EndCinematicScene and a change of the interface come through here. */
 void UI_EndTransmission(gameClient_t *client) {
@@ -230,17 +220,15 @@ static void WriteGameplayTransmissionPortrait(edict_t *ent) {
 
     UI_WriteStart(LAYER_PORTRAIT);
     UI_WriteModernPortraitBacking(client);
-    if (client->ps.cinematic_portrait) {
-        memset(&frame, 0, sizeof(frame));
-        frame.flags.type = FT_PORTRAIT;
-        frame.color = COLOR32_WHITE;
-        frame.tex.index = client->ps.stats[UI_PLAYERSTAT_CINEMATIC_PORTRAIT_MODEL];
-        frame.stat = client->ps.stats[UI_PLAYERSTAT_CINEMATIC_PORTRAIT_COLOR];
-        frame.text = TransmissionAnimation(client);
-        UI_SetFrameRect(&frame, WC3_HUD_PORTRAIT_X, WC3_HUD_PORTRAIT_Y,
-                        WC3_HUD_PORTRAIT_WIDTH, WC3_HUD_PORTRAIT_HEIGHT);
-        UI_WriteProxyFrame(&frame, NULL, 0);
-    }
+    memset(&frame, 0, sizeof(frame));
+    frame.flags.type = FT_PORTRAIT;
+    frame.color = COLOR32_WHITE;
+    frame.tex.index = client->ps.stats[UI_PLAYERSTAT_CINEMATIC_PORTRAIT_MODEL];
+    frame.stat = client->ps.stats[UI_PLAYERSTAT_CINEMATIC_PORTRAIT_COLOR];
+    frame.text = TransmissionAnimation(client);
+    UI_SetFrameRect(&frame, WC3_HUD_PORTRAIT_X, WC3_HUD_PORTRAIT_Y,
+                    WC3_HUD_PORTRAIT_WIDTH, WC3_HUD_PORTRAIT_HEIGHT);
+    UI_WriteProxyFrame(&frame, NULL, 0);
     UI_WriteEnd(ent);
 }
 
@@ -302,7 +290,9 @@ void UI_WriteDialoguePresentation(edict_t *ent) {
     }
     if (client->ps.client_ui_state != CLIENT_UI_GAME) return;
 
-    if (HasTransmission(client)) {
+    /* A speaker without a face, as the Orc tutorial's narrator, leaves the selected unit's: it was a black box for the
+     * whole line. */
+    if (client->ps.cinematic_portrait) {
         WriteGameplayTransmissionPortrait(ent);
     } else {
         UI_WriteSelectedPortraitLayer(ent);
