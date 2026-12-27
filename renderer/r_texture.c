@@ -121,6 +121,7 @@ static void R_ForgetTexParams(GLuint texid) {
 static void R_DeleteTextureNames(texture_t const *texture) {
     R_DeleteGLTextures(1, &texture->texid);
     if (texture->diffuse_cube) R_DeleteGLTextures(1, &texture->diffuse_cube);
+    if (texture->texels) ri.MemFree(texture->texels);
 }
 
 void R_DeleteGLTextures(GLsizei count, GLuint const *textures) {
@@ -550,11 +551,12 @@ void R_UpdateTextureRect(texture_t const *texture, uint32_t x, uint32_t y, texMi
            GL_RGBA, GL_UNSIGNED_BYTE, part->pixels);
 }
 
-/* A texture's first level as it was decoded, whatever its file format, for pictures a game reads as data. It waits for
- * the GPU, so a caller keeps what it needs. */
+/* A texture's first level as it was decoded, whatever its file format, for pictures a game reads as data. All but a
+ * small one (texture_t.texels) make it wait for the GPU, so a caller keeps what it needs. */
 bool R_ReadTexture(texture_t const *texture, color32_t *pixels) {
     GLint bound = 0;
     GLuint buffer = 0;
+    if (texture->texels) return memcpy(pixels, texture->texels, (size_t)texture->width * texture->height * sizeof(*pixels)), true;
     R_Call(glGetIntegerv, GL_FRAMEBUFFER_BINDING, &bound);
     R_Call(glGenFramebuffers, 1, &buffer);
     R_Call(glBindFramebuffer, GL_FRAMEBUFFER, buffer);

@@ -53,6 +53,13 @@ void SFileSetGraphics(graphicsMode_t mode, bool teen);
 #define CLASSIC_ART_SOUND 2u
 void SFileSetClassicArt(uint32_t art);
 #define CLASSIC_ART_PREFIX "Classic.art\\" /* before a name: the Classic file, whatever the set; only a storage has it */
+/* The Quenching Mod (docs/nx/quenching.md): the folder tools/quenching/setup.py made, read when a storage opens, and the
+ * look shown from then on, taken like the set. The Classic graphics never show it. */
+typedef enum { QUENCHING_OFF, QUENCHING_VERSUS, QUENCHING_STANDARD, QUENCHING_RPG, QUENCHING_LOOKS } quenchingLook_t;
+void SFileSetQuenching(cstring_t folder, quenchingLook_t look, bool light); /* light: its trees of fewer triangles */
+quenchingLook_t SFileQuenching(handle_t archive);       /* what an open storage shows */
+cstring_t SFileQuenchingVersion(handle_t archive);      /* "" when the folder is not there */
+bool SFileQuenchingIn(handle_t archive, graphicsMode_t mode); /* whether it has what these graphics need */
 /* The languages of words and of voices, as "dede"; "" or one not installed is the install's own. Taken as graphics are. */
 void SFileSetLanguages(cstring_t text, cstring_t speech);
 cstring_t SFileInstalledLanguages(handle_t archive, bool speech); /* "enus dede "; "" for an archive with no such thing */

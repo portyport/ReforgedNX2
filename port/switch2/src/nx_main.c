@@ -66,7 +66,7 @@ static void WriteFirstConfig(void) {
         fclose(file);
         return;
     }
-    if (!old) fputs("seta vid_native \"1\"\nseta vid_fullscreen \"1\"\nseta r_vsync \"1\"\nseta cl_gamepad \"1\"\n"
+    if (!old) fputs("\nseta vid_native \"1\"\nseta vid_fullscreen \"1\"\nseta r_vsync \"1\"\nseta cl_gamepad \"1\"\n"
                     "seta cl_launcher \"0\"\n", file);
     if (!third && (!old || !FileHas(path, "r_graphics \"2\""))) fputs("\nseta r_graphics \"1\"", file);
     if (!third && (!old || !FileHas(path, "nx_defaults \"2\"")))
@@ -76,6 +76,19 @@ static void WriteFirstConfig(void) {
     fputs("\n" NX_DEFAULTS "\nseta r_auto_scale \"1\"\n", file);
     /* The third's lines may have been changed by the player since; only what is new follows them. */
     fputs(third ? "seta r_foliage \"3\"\nseta r_anisotropy \"8\"\nseta r_fxaa \"1\"\n" : "exec reforged_defaults.cfg\n", file);
+    fclose(file);
+}
+
+/* The program with the Quenching Mod inside starts with it on. The other one saves r_quenching 0 without anyone having
+ * chosen so: this comes once, whatever is saved, and from then on the setting is the player's. */
+#define NX_QUENCHING "seta nx_quenching \"1\""
+
+static void BeginWithQuenching(void) {
+    char const *const path = NX_ROOT "/save/config.cfg";
+    if (!Exists("romfs:/share/quenching/files.txt") || FileHas(path, NX_QUENCHING)) return;
+    FILE *file = fopen(path, "a");
+    if (!file) { fprintf(stderr, "[nx] cannot write %s: %s\n", path, strerror(errno)); return; }
+    fputs("\nseta r_quenching \"1\"\n" NX_QUENCHING "\n", file);
     fclose(file);
 }
 
@@ -237,6 +250,7 @@ int main(int argc, char **argv) {
         return End(1);
     }
     WriteFirstConfig();
+    BeginWithQuenching();
     testing = PrepareTest();
     setenv("RECOMPLAUNCHER_DATA", testing ? NX_TEST "/save" : NX_ROOT "/save", 1); /* common/main.c: the folder of everything the player owns */
     setenv("BZ_VK_CACHE", NX_ROOT "/save/pipelines.bin", 1);

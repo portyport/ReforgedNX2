@@ -50,7 +50,6 @@ uint32_t LAN_SelectedGameSpeed(void);
 void M_ShowMainMenu(void);
 void M_ShowSinglePlayerMenu(void);
 void M_ShowOptionsMenu(void); /* options_menu.c: every command that opens a page of Options */
-void OptionsMenu_NextSheet(void); /* menu_options_sheet: the page's next sheet */
 void M_ShowCreditsMenu(void);
 void M_ShowLanCreateMenu(void);
 void M_ShowLanBrowserMenu(void);

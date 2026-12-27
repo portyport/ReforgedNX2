@@ -37,6 +37,7 @@ void MDLX_HdLayer(mdxHdSource_t const *from, texture_t const **color, mdxHdLayer
     }
     if (layer->shader != MDX_SHADER_HD) return;
     out->glossy = layer->blendMode < BLEND_MODE_ADD;
+    out->unit = from->unit && out->glossy && tr.scene.look == QUENCHING_VERSUS;
     out->normal = MDLX_HdSlot(from, MDX_SLOT_NORMAL);
     out->orm = MDLX_HdSlot(from, MDX_SLOT_ORM);
     out->emissive = MDLX_HdSlot(from, MDX_SLOT_EMISSIVE);
@@ -58,7 +59,7 @@ void MDLX_BindHdLayer(modelProg_t *shader, mdxHdLayer_t const *hd) {
     state->material = 0;
     if (!R_HdView()) return;
     state->material = (hd->normal ? BZ_HD_HAS_NORMAL : 0) | (hd->orm ? BZ_HD_HAS_ORM : 0) | (hd->emissive ? BZ_HD_HAS_EMISSIVE : 0) |
-                      (hd->glossy ? BZ_HD_GLOSSY : 0);
+                      (hd->glossy ? BZ_HD_GLOSSY : 0) | (hd->unit ? BZ_HD_UNIT : 0) | (hd->orm && hd->orm->no_alpha ? BZ_HD_NO_TEAM : 0);
     state->emissiveGain = hd->gain, state->fresnel = hd->rim, state->fresnelTeam = hd->rim_team;
     if (hd->normal) R_BindTexture(hd->normal, HD_UNIT_NORMAL);
     if (hd->orm) R_BindTexture(hd->orm, HD_UNIT_ORM);

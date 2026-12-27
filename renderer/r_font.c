@@ -43,12 +43,13 @@
  * own size, one texel a baked pixel (no screen yet, the font tests).
  * own: the page of a DRAW_OWN_SPACING text. Its ink is all 0, so every glyph steps by its advance, and its atlas boxes
  * are OWN_TEXELS texels a pixel across; xoff, the side bearing, stays in pixels. */
-typedef struct {
+typedef struct glyphSet_s {
     texture_t *image;
     stbtt_bakedchar glyphs[MAX_GLYPHSET];
     float ink[MAX_GLYPHSET][2];
     float pixels;
     bool own;
+    struct glyphSet_s *other; // the same page for the other screen size drawn lately (R_GetGlyphSet)
 } glyphSet_t;
 
 /* One font file at one size. Every size of a file shares the first size's file data (borrowed), so a 6 MB CJK
@@ -239,18 +240,28 @@ retry:
 }
 
 
+static void R_ReleaseGlyphSet(glyphSet_t *set) {
+    if (set->other) R_ReleaseGlyphSet(set->other);
+    R_ReleaseTexture(set->image);
+    ri.MemFree(set);
+}
+
 /* The baked page of codepoint, at most MAX_CODEPOINT (utf8_to_codepoint's contract). Pages are keyed by the whole
  * codepoint >> 8 (issue #425: keying by its low byte, % MAX_GLYPHSET, drew U+1F600 from U+F600's page); a plane's
  * slots are allocated on its first glyph, so a font that draws only the Basic Multilingual Plane holds one plane.
- * A page baked for another screen (pixels, R_LoadGlyphSet) bakes again: the window was resized or the mode changed. */
+ * A page baked for another screen (pixels, R_LoadGlyphSet) bakes again: the window was resized or the mode changed. The
+ * last two sizes are kept: under HUD Scale the console's texts have one and all others another, in every frame. */
 static glyphSet_t* R_GetGlyphSet(font_t *font, unsigned codepoint, float pixels, bool own) {
     glyphSet_t ***plane = &(own ? font->own_planes : font->planes)[codepoint >> 16];
     if (!*plane) *plane = ri.MemAlloc(sizeof(glyphSet_t *) * PLANE_GLYPHSETS);
     glyphSet_t **set = &(*plane)[(codepoint >> 8) % PLANE_GLYPHSETS];
-    if (*set && (*set)->pixels != pixels)
-        R_ReleaseTexture((*set)->image), ri.MemFree(*set), *set = NULL;
-    if (!*set) *set = R_LoadGlyphSet(font, (int)(codepoint >> 8), pixels, own);
-    return *set;
+    if (*set && (*set)->pixels == pixels) return *set;
+    glyphSet_t *last = *set, *wanted = last ? last->other : NULL;
+    if (last) last->other = NULL;
+    if (wanted && wanted->pixels != pixels) R_ReleaseGlyphSet(wanted), wanted = NULL;
+    if (!wanted) wanted = R_LoadGlyphSet(font, (int)(codepoint >> 8), pixels, own);
+    wanted->other = last;
+    return *set = wanted;
 }
 
 
@@ -317,7 +328,7 @@ static void R_ReleasePlanes(glyphSet_t **planes[GLYPH_PLANES]) {
         if (!planes[p]) continue;
         FOR_LOOP(i, PLANE_GLYPHSETS) {
             glyphSet_t *set = planes[p][i];
-            if (set) R_ReleaseTexture(set->image), ri.MemFree(set);
+            if (set) R_ReleaseGlyphSet(set);
         }
         ri.MemFree(planes[p]);
     }

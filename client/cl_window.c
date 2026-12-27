@@ -86,7 +86,7 @@ static uintptr_t CL_WindowNewCameraNamespace(void) {
     }
 }
 
-#define CVAR_TX_MAX 32
+#define CVAR_TX_MAX 128 // settings; every one of the Options pages, which one edit takes in
 
 /* Cvars edited since transaction Begin, with the value each held on first edit. A page opened from a page is a step: the
  * entries from `step` on are its own (0 with none open), so it can end alone. */
@@ -1204,6 +1204,7 @@ static void CL_WindowEndSliderDrag(void) {
 }
 
 #include "cl_window_pad.inc"
+#include "cl_options_window.inc"
 
 /* Duplicate score-window refreshes may already be in flight at Continue.
  * Preserve the blackout for the same presentation ID, never an unrelated
@@ -1370,6 +1371,7 @@ void CL_WindowDraw(void) {
         rect_t root = CL_WindowRoot(window);
         CL_WindowPrepareState(window, &root);
         CL_WindowHDR();
+        CL_WindowHelp(window);
         if (!window->debug_draw_logged && CL_WindowDebugEnabled()) {
             fprintf(stderr,
                     "UI_WINDOW_DEBUG draw window=%08x frames=%u root=(%.4f,%.4f %.4fx%.4f)\n",
@@ -1689,6 +1691,7 @@ bool CL_WindowKeyEvent(int key, uint32_t mods) {
             if ((key >= 32 && key <= 126) || (key >= K_KP_0 && key <= K_KP_9)) return true;
         }
     }
+    if ((key == MENU_KEY_TAB_BEFORE || key == MENU_KEY_TAB_AFTER) && CL_WindowStepTab(key == MENU_KEY_TAB_AFTER ? 1 : -1)) return true;
     /* Quake II pops the active menu on Escape. Dismiss locally first, then
      * release only the server-side pause owner associated with this window. */
     if (key == K_ESCAPE) {

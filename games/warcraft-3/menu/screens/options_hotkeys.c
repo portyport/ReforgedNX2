@@ -142,11 +142,16 @@ static uint32_t HK_Slk(cstring_t name, slkField_t const *schema, void **rows, ui
 
 /* The profile files the page knows the buttons of, as one text, and the unit tables; once per run of the library. */
 static void HK_LoadData(void) {
+    /* Where 3.0 has most abilities' and units' icons (common/casc_tables.inc); no button's place, so not Grid's to move. */
+    static cstring_t const icons[] = { "Units\\CampaignAbilityFunc.txt", "Units\\CampaignUnitFunc.txt" };
     size_t at = 0;
+    uint32_t files = 0;
     char *all = NULL, *grown;
     if (hk.loaded) return;
     hk.loaded = true;
-    for (cstring_t const *file = hotkeys_files; *file; file++) {
+    while (hotkeys_files[files]) files++;
+    FOR_LOOP(i, files + sizeof(icons) / sizeof(*icons)) {
+        cstring_t const *file = i < files ? &hotkeys_files[i] : &icons[i - files];
         char *text = HK_Read(*file);
         size_t const n = text ? strlen(text) : 0;
         if (!text) {
@@ -243,7 +248,7 @@ static void HK_ListUnits(void) {
 static void HK_SetRow(hkRow_t row, optionsMenuItem_t const *items, uint32_t count, uint32_t selected, cstring_t what) {
     frameDef_t *popup = hk.rows[row][1], *menu = popup ? UI_FindChildFrame(popup, popup->Popup.MenuFrame) : NULL;
     if (!hk.rows[row][0] || !menu) return;
-    UI_SetHidden(hk.rows[row][0], !count), UI_SetHidden((frameDef_t *)popup->Parent, !count);
+    UI_SetHidden(hk.rows[row][0], !count), UI_SetHidden(popup, !count);
     if (!count) return;
     OptionsMenu_SetPopupItems(popup, menu, items, count, selected);
     UI_SetOnClick(menu, "menu_hotkeys %s %%u", what);
@@ -478,18 +483,19 @@ bool OptionsMenu_HotkeysKey(int key) {
 }
 
 /* The way in: a button at the end of the Gameplay page's Custom Keyboard Shortcuts row, the option the page edits and
- * where 1.29.2 keeps hotkeys, so the page has no button in the column (owner decision, PR #1279). A copy of OK's, as tall
- * as a popup to fit the row, in a column of its own right of the row's words. */
+ * where 1.29.2 keeps hotkeys, so the page has no tab (owner decision, PR #1279). A copy of OK's, as tall as a popup to
+ * fit the row, beside the checkbox. */
 static void HK_BuildButton(OptionsMenu_t const *m) {
-    frameDef_t *button = m->CustomKeysCheckBox ? OptionsPage_Copy(m->GameplayPanel, m->OKButton, HK_PREFIX, "EditButton") : NULL;
+    frameDef_t *const box = OptionsPage_Control(m->GameplayPanel, &options_controls[OPTC_CUSTOM_KEYS]);
+    frameDef_t *button = box ? OptionsPage_Copy(m->GameplayPanel, m->OKButton, HK_PREFIX, "EditButton") : NULL;
     if (!button) {
         mi.Printf("Options: no Custom Keyboard Shortcuts row for the Hotkeys button\n");
         return;
     }
     button->Control.TabFocusNext[0] = '\0';
     button->AnyPointsSet = false;
-    UI_SetSize(button, 0.11f, m->ResolutionMenu->Height);
-    UI_SetPoint(button, FRAMEPOINT_LEFT, m->CustomKeysCheckBox, FRAMEPOINT_RIGHT, 0.24f, 0.0f);
+    UI_SetSize(button, 0.11f, 0.024f);
+    UI_SetPoint(button, FRAMEPOINT_LEFT, box, FRAMEPOINT_RIGHT, 0.004f, 0.0f);
     OptionsPage_Hotkey(button, m->OptionsControlLayer, "|CffffffffH|Rotkeys");
     UI_SetOnClick(button, "menu_options_hotkeys");
 }
@@ -552,9 +558,11 @@ void OptionsMenu_InitHotkeys(OptionsMenu_t const *m) {
     frameDef_t *panel = UI_FindFrame(HK_PREFIX "Panel");
     if (!panel) {
         optionsArt_t const art = OptionsMenu_Art(m);
-        if (!(panel = UI_Spawn(FT_FRAME, (frameDef_t *)m->VideoPanel->Parent))) return;
+        if (!(panel = UI_Spawn(FT_FRAME, m->OptionsControlLayer))) return;
         OptionsPage_Name(panel, hk_page.name, "Panel");
         if (!OptionsPage_Build(&(optionsBuild_t){ .panel = panel, .page = &hk_page }, &art)) return;
+        frameDef_t *title = OptionsPage_Find(panel, HK_PREFIX, "Title"), *wide = UI_FindFrame("OptionsWide");
+        if (title && wide) title->AnyPointsSet = false, UI_SetPoint(title, FRAMEPOINT_TOPLEFT, wide, FRAMEPOINT_TOPLEFT, OPTIONS_EDGE, -0.045f);
         HK_BuildCard(panel, OptionsPage_Find(panel, hk_controls[HK_ROW_QUICK].cvar, "Label"), art.heading);
         HK_BuildButton(m);
     }

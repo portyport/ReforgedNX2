@@ -1386,6 +1386,20 @@ void SFileSetGraphics(graphicsMode_t mode, bool teen) {
     casc_graphics.teen = teen;
 }
 void SFileSetClassicArt(uint32_t art) { casc_graphics.classic = art; }
+void SFileSetQuenching(cstring_t folder, quenchingLook_t look, bool light) {
+    snprintf(casc_graphics.mod_path, sizeof(casc_graphics.mod_path), "%s", folder);
+    casc_graphics.mod = (uint32_t)look < QUENCHING_LOOKS ? look : QUENCHING_OFF;
+    casc_graphics.mod_light = light;
+}
+quenchingLook_t SFileQuenching(handle_t archive) {
+    return SFileIsStorage(archive) ? ((mpqArchive_t *)archive)->casc->mod : QUENCHING_OFF;
+}
+cstring_t SFileQuenchingVersion(handle_t archive) {
+    return SFileIsStorage(archive) ? ((mpqArchive_t *)archive)->casc->mod_version : "";
+}
+bool SFileQuenchingIn(handle_t archive, graphicsMode_t mode) {
+    return SFileIsStorage(archive) && ((mpqArchive_t *)archive)->casc->mod_graphics >> mode & 1;
+}
 void SFileSetLanguages(cstring_t text, cstring_t speech) {
     snprintf(casc_graphics.text, sizeof(casc_graphics.text), "%s", text);
     snprintf(casc_graphics.speech, sizeof(casc_graphics.speech), "%s", speech);
@@ -1903,7 +1917,11 @@ static cascNested_t *Casc_NestedArchive(mpqArchive_t *mpq, cstring_t outer)
         if (it->archive && !strcasecmp(it->name, outer)) return it->used_at = casc->clock, it;
         if (!it->users && (!slot || it->used_at < slot->used_at)) slot = it;
     }
-    if (!slot || strlen(outer) >= sizeof(slot->name) || !SFileOpenFileDirect(mpq, outer, SFILE_OPEN_FROM_MPQ, &file)) return NULL;
+    /* "A.mpq\X" asks for a tileset's own X. The tileset is a layer of the storage, no archive in it, and that was found
+     * out again for every texture and model. */
+    if (strlen(outer) >= sizeof(slot->name) || !strcasecmp(casc->absent, outer)) return NULL;
+    if (!Casc_Find(casc, outer)) return snprintf(casc->absent, sizeof(casc->absent), "%s", outer), NULL;
+    if (!slot || !SFileOpenFileDirect(mpq, outer, SFILE_OPEN_FROM_MPQ, &file)) return NULL;
     SAFE_DELETE(slot->archive, SFileCloseArchive);
     SAFE_DELETE(slot->memory, free);
     size = SFileGetFileSize(file, NULL);

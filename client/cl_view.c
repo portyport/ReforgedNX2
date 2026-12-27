@@ -655,6 +655,7 @@ static void CL_AddBuilding(void) {
     ent.frame = cl.cursorEntity->frame;
     ent.oldframe = cl.cursorEntity->frame;
     ent.model = CL_Model(cl.cursorEntity->model);
+    if (ent.model && re.PrepareModelParts) re.PrepareModelParts(ent.model);
     ent.tint = MAKE(color32_t, 255, 255, 255, 255);
     /* 1.29.2 holds the ghost still: three shots over 1.1 s were alike. The Haunted Gold Mine's spirits flew here. */
     ent.flags = RF_MDX_EMISSION_PAUSED | RF_MDX_ANIMATION_PAUSED;

@@ -330,7 +330,8 @@ bool MDLX_InstanceSubmit(mdxEntityDraw_t const *draw) {
                                                        skin, skin_slot);
             mdxHdLayer_t hd;
             MDLX_HdLayer(&(mdxHdSource_t){ .model = model, .layer = layer, .frame = entity->frame, .skin = skin,
-                                           .team = TEAM_INDEX(entity->team), .skin_slot = skin_slot }, &texture, &hd);
+                                           .team = TEAM_INDEX(entity->team), .skin_slot = skin_slot, .unit = entity->flags & RF_UNIT },
+                         &texture, &hd);
             float const opacity = geoset_color.w * alpha;
             bool const whole = layer->blendMode == BLEND_MODE_ALPHAKEY && opacity >= ALPHA_FULL && MDLX_IsWhole(texture, casts && !tr.early_depth);
             if (casts) { /* what does not reach the depth map must not split a batch */
@@ -397,6 +398,9 @@ static void MDLX_InstanceUpload(void) {
                GL_FLOAT, NULL);
         inst.uploaded = 0; /* a new image starts empty */
     }
+#ifdef BZ_VULKAN
+    if (!inst.uploaded) VKR_TextureGrows(); /* from here on the view writes each texel once, or again as it was */
+#endif
     first = inst.uploaded / BZ_INSTANCE_ROW_TEXELS;
     if (used > first) {
         /* Staging past inst.count is uninitialised but never addressed by a record. */

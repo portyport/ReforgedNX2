@@ -23,35 +23,23 @@
 
 #define OPTIONS_GAME_PORT_MIN 1024
 #define OPTIONS_GAME_PORT_MAX 49151
-#define OPTIONS_HOTKEYS OPTP_COUNT // page; Hotkeys, which opens from Gameplay and has no button in the column
-
-/* Every page's panel, in the order of options_pages[], then Hotkeys: what slides in and out on the left. */
-static cstring_t const opts_lft[] = {
-    "GameplayPanel",
-    "InterfacePanel",
-    "MultiplayerPanel",
-    "VideoPanel",
-    "QualityPanel",
-    "SoundPanel",
-    "HotkeysPanel",
-    /* the second and third sheets, named by OptionsPage_SheetName */
-    "Interface2Panel",
-    "Interface3Panel",
-    "Interface4Panel", "Interface5Panel", "Interface6Panel",
-    "Quality2Panel", "Quality3Panel",
-    "Sound2Panel",
-    NULL,
-};
-
-_Static_assert(sizeof(opts_lft) / sizeof(*opts_lft) == OPTIONS_HOTKEYS + 10, "opts_lft lists a panel for each sheet");
 
 static OptionsMenu_t options_menu;
-static uint32_t current_page = OPTP_GAMEPLAY; /* the page that is up, an optionsPageId_t or OPTIONS_HOTKEYS */
-static uint32_t next_page = OPTP_GAMEPLAY;    /* the page a command asked for, shown when the panels change over */
-static uint32_t current_sheet;                /* of the page that is up, from 0 */
+static uint32_t current_page = OPTP_GAMEPLAY; /* the page that is up, an optionsPageId_t, OPTIONS_QUENCHING or OPTIONS_HOTKEYS */
+static uint32_t next_page = OPTP_GAMEPLAY;    /* the page a command asked for */
 
+/* Every visit loads the screen again, which looks for each frame under the parent the FDF gave it. The first one moved
+ * these (options_pages.c), so the second found none of them and crashed. */
 static bool OptionsMenu_LoadScreen(void) {
-    return OptionsMenu_Load(&options_menu);
+    struct { frameDef_t **frame; cstring_t name; } const moved[] = {
+        { &options_menu.OKButton, "OKButton" }, { &options_menu.CancelButton, "CancelButton" },
+        { &options_menu.ResolutionMenu, "ResolutionMenu" }, { &options_menu.ResolutionPopupMenuMenu, "ResolutionPopupMenuMenu" },
+        { &options_menu.GamePortLabel, "GamePortLabel" }, { &options_menu.GamePortEditBox, "GamePortEditBox" },
+    };
+    if (!OptionsMenu_Load(&options_menu)) return false;
+    FOR_LOOP(i, sizeof(moved) / sizeof(*moved))
+        if (!*moved[i].frame) *moved[i].frame = UI_FindChildFrame(options_menu.OptionsMenu, moved[i].name);
+    return true;
 }
 
 static void OptionsMenu_SetHidden(frameDef_t *frame, bool hidden) {
@@ -160,11 +148,14 @@ static uint32_t OptionsMenu_CvarSelection(cstring_t name, uint32_t fallback, uin
 }
 
 static void OptionsMenu_InitGamePortEditBox(void) {
+    static cstring_t const help = "The network port you host games on. Change it if your router forwards another one.";
     cstring_t port = mi.Cvar_String("game_port", "");
 
     if (options_menu.GamePortEditBox) {
         options_menu.GamePortEditBox->Edit.MaxChars = 5;
+        options_menu.GamePortEditBox->Tip = help;
     }
+    if (options_menu.GamePortLabel) options_menu.GamePortLabel->Tip = help;
     OptionsMenu_SetEditText(options_menu.GamePortEditBox, port);
 }
 
@@ -205,41 +196,41 @@ static void OptionsMenu_InitDisplay(void) {
     else
         snprintf(text, sizeof(text), "%ux%u %s", (unsigned)video_modes[mode].width, (unsigned)video_modes[mode].height,
                  OptionsMenu_CvarInteger("vid_fullscreen", 0) ? "fullscreen" : "window");
+    if (options_menu.ResolutionLabel) options_menu.ResolutionLabel->Tip = options_menu.ResolutionMenu->Tip =
+        "The size of the game's window, or Borderless to fill the screen.";
     if (options_menu.ResolutionLabel) UI_SetText(options_menu.ResolutionLabel, "Display:");
     OptionsMenu_SetPopupTitle(options_menu.ResolutionMenu, text);
     UI_SetHidden(menu, true);
     UI_SetOnClick(menu, "menu_video_mode");
 }
 
-/* The current sheet's panel alone of all of them. */
-static void OptionsMenu_ShowSheet(void) {
-    char name[sizeof(UINAME)] = "Hotkeys", panel[sizeof(UINAME) + 8];
-    if (current_page < OPTP_COUNT) OptionsPage_SheetName(name, sizeof(name), &options_pages[current_page], current_sheet);
-    snprintf(panel, sizeof(panel), "%sPanel", name);
-    FOR_LOOP(i, sizeof(opts_lft) / sizeof(*opts_lft) - 1)
-        OptionsMenu_SetHidden(UI_FindFrame(opts_lft[i]), strcmp(opts_lft[i], panel) != 0);
+static frameDef_t *OptionsMenu_Panel(uint32_t page) {
+    char name[sizeof(UINAME)];
+    snprintf(name, sizeof(name), "%.60sPanel", page == OPTIONS_HOTKEYS ? "Hotkeys" : OptionsMenu_Page(page)->name);
+    return UI_FindFrame(name);
 }
 
-/* Shows one page. Hotkeys opens from Gameplay and has no button in the column, so its OK and Cancel lead back there (it
- * writes every change at once); every other page's keep the changes of all the pages or put them back. */
+/* Shows one page. Hotkeys opens from Gameplay and has no tab, so its OK and Cancel lead back there (it writes every change
+ * at once); every other page's keep the changes of all the pages or put them back. */
 void OptionsMenu_ShowPage(uint32_t page) {
     bool const hotkeys = page == OPTIONS_HOTKEYS;
     current_page = page;
     UI_SetOnClick(options_menu.OKButton, hotkeys ? "menu_options_gameplay" : "menu_options_apply");
     UI_SetOnClick(options_menu.CancelButton, hotkeys ? "menu_options_gameplay" : "menu_options_cancel");
-    current_sheet = 0;
-    OptionsMenu_ShowSheet();
+    for (uint32_t i = 0; i <= OPTIONS_HOTKEYS; i++) OptionsMenu_SetHidden(OptionsMenu_Panel(i), i != page);
+    if (UI_FindFrame("OptionsWide")) OptionsMenu_ShowTabs(&options_menu, page);
     if (hotkeys) OptionsMenu_OpenHotkeys();
-}
-
-/* menu_options_sheet, a page's "Next page" button: its next sheet, the first after the last. */
-void OptionsMenu_NextSheet(void) {
-    if (current_page >= OPTP_COUNT) return;
-    current_sheet = (current_sheet + 1) % OptionsPage_Sheets(&options_pages[current_page]);
-    OptionsMenu_ShowSheet();
+    if (page == OPTIONS_QUENCHING) OptionsMenu_ShowQuenching();
 }
 
 static void OptionsMenu_ShowNext(void) { OptionsMenu_ShowPage(next_page); }
+
+/* The screen with this page up, from another screen or from this one. */
+static void OptionsMenu_Open(uint32_t page) {
+    uint32_t const asked = next_page;
+    next_page = page;
+    if (!UI_RequestScreen(&optionsMenuScreen, optionsMenuScreen.glue, OptionsMenu_ShowNext)) next_page = asked;
+}
 
 /* Every row of every page shows its setting. */
 static void OptionsMenu_ShowSettings(void) {
@@ -251,9 +242,6 @@ static void OptionsMenu_ShowSettings(void) {
 static void OptionsMenu_Init(void) {
     mi.Printf("OptionsMenu_Init\n");
 
-    UI_SetOnClick(options_menu.GameplayButton, "menu_options_gameplay");
-    UI_SetOnClick(options_menu.VideoButton, "menu_options_video");
-    UI_SetOnClick(options_menu.SoundButton, "menu_options_sound");
     UI_SetOnClick(options_menu.ConfirmOKButton, "menu_main");
     UI_SetOnClick(options_menu.ConfirmCancelButton, "menu_options");
 
@@ -270,6 +258,7 @@ static void OptionsMenu_Shutdown(void) {
 static void OptionsMenu_Refresh(int msec) {
     (void)msec;
     OptionsMenu_RefreshControls(&options_menu);
+    OptionsMenu_RefreshPages(&options_menu, current_page < OPTIONS_TABS ? OptionsMenu_Panel(current_page) : NULL);
 }
 
 static void OptionsMenu_Draw(void) {
@@ -283,6 +272,8 @@ static void OptionsMenu_KeyEvent(int key, bool down) {
         return;
     }
     if (current_page == OPTIONS_HOTKEYS && OptionsMenu_HotkeysKey(key)) return;
+    if ((key == MENU_KEY_TAB_BEFORE || key == MENU_KEY_TAB_AFTER) && current_page < OPTIONS_TABS && !UI_HasActivePopup())
+        OptionsMenu_Open((current_page + (key == MENU_KEY_TAB_AFTER ? 1 : OPTIONS_TABS - 1)) % OPTIONS_TABS);
     if (key == SDLK_ESCAPE) UI_QueueCommand(options_menu.CancelButton->OnClick); /* as in 1.29.2; it did nothing */
     if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) &&
         UI_EditHasFocus(options_menu.GamePortEditBox)) {
@@ -292,15 +283,13 @@ static void OptionsMenu_KeyEvent(int key, bool down) {
 }
 
 /* Every command that opens a page of Options: its last word names the page (menu_video, menu_options_quality), any other
- * opens Gameplay (menu_options, menu_keys). The page's number is its glue page too, so each change of page has its own
- * transition. A request made during another one's is refused, and the page that one asked for stays. */
+ * opens Gameplay (menu_options, menu_keys). The screen fills the window with a panel of its own, so retail's two leave
+ * and no page has a transition. */
 void M_ShowOptionsMenu(void) {
     cstring_t const word = strrchr(mi.Cmd_Argv(0), '_');
-    uint32_t const asked = next_page;
-    next_page = word && !strcmp(word, "_hotkeys") ? OPTIONS_HOTKEYS : OPTP_GAMEPLAY;
-    FOR_LOOP(i, OPTP_COUNT) if (word && !strcmp(word + 1, options_pages[i].command)) next_page = i;
-    glueDest_t const glue = { .panel = UI_GLUE_OPTIONS, .tab = 1, .page = (int)next_page, .right = UI_GLUE_OPTIONS_TALL };
-    if (!UI_RequestScreen(&optionsMenuScreen, glue, OptionsMenu_ShowNext)) next_page = asked;
+    uint32_t page = word && !strcmp(word, "_hotkeys") ? OPTIONS_HOTKEYS : OPTP_GAMEPLAY;
+    FOR_LOOP(i, OPTIONS_TABS) if (word && !strcmp(word + 1, OptionsMenu_Page(i)->command)) page = i;
+    OptionsMenu_Open(page);
 }
 
 void OptionsMenu_Apply(void) {
@@ -323,8 +312,7 @@ void OptionsMenu_Cancel(void) {
 
 uiScreen_t optionsMenuScreen = {
     .name = "options",
-    .left = opts_lft,
-    .glue = { .panel = UI_GLUE_OPTIONS, .tab = 1, .right = UI_GLUE_OPTIONS_TALL },
+    .glue = { .panel = UI_GLUE_OWN },
     .load = OptionsMenu_LoadScreen,
     .init = OptionsMenu_Init,
     .shutdown = OptionsMenu_Shutdown,

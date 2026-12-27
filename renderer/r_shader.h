@@ -129,6 +129,7 @@ extern const shader_desc_t sd_model;        /* shared skinned model (MDX/M2/M3) 
 extern const shader_desc_t sd_ground_hd;    /* sd_default's draws in the Reforged graphics */
 extern const shader_desc_t sd_model_hd;     /* the same models with the Reforged graphics' materials */
 cstring_t R_ShaderDefines(bool instancing);
+cstring_t R_HdShaderDefines(bool instancing, int look); /* look: quenchingLook_t */
 /* The program that draws a classic program's state while the view is lit as Reforged, or NULL for the classic one. */
 shaderProg_t *R_HdModelShader(bool instancing, modelState_t const *state);
 shaderProg_t *R_HdGroundShader(defaultState_t const *state);
@@ -160,6 +161,8 @@ shaderBindStats_t R_GetShaderBindStats(void);
 #define BZ_HD_GLOSSY 8 // it shines: not a classic layer, nor one added onto the scene, whose black must stay black
 #define BZ_PLANT_PUSHERS_AT 16 // the bone matrix from which a BZ_HD_PLANT draw holds what pushes plants aside, four a matrix
 #define BZ_PLANT_PUSHERS 32 // columns there: x, y, z and reach in world units; the first without a reach ends the list
+#define BZ_HD_NO_TEAM 128 // the ORM map has no alpha, so nothing bears the team colour; looked at by the Quenching Mod's looks
+#define BZ_HD_UNIT 64 // a unit in the Quenching Mod's Versus look, which outlines it in its owner's colour
 #define BZ_HD_LAID 32 // ground blended over other ground: where its picture is clear there is nothing to light
 #define BZ_HD_PLANT 16 // grass on the ground: both sides of a blade are lit as its normal says, from above
 

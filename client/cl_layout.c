@@ -16,6 +16,18 @@ static struct {
     rect_t rect;
     bool calculated;
 } runtimes[MAX_LAYOUT_OBJECTS];
+/* Both tables are empty from here on. A layout is decoded for every life bar over a unit and in every look for what is
+ * under the pointer, and has ten to a hundred frames: emptying all 156 KB took three times as long as a bar's decoding. */
+static uint32_t used_frames = MAX_LAYOUT_OBJECTS;
+
+static void SCR_UseFrame(uint32_t number) { used_frames = MAX(used_frames, number + 1); }
+
+static void SCR_EmptyFrames(void) {
+    memset(runtimes, 0, used_frames * sizeof(*runtimes));
+    memset(frames, 0, used_frames * sizeof(*frames));
+    used_frames = 1; /* the root */
+    num_frames = 0;
+}
 
 #define UI_LISTBOX_FRAME_ROWS "FRAME_ROWS"
 #define MAX_UI_TEXT_ELLIPSIS 512 // bytes; the longest cut SCR_EllipsisText builds, past a JASS title's 256 with codes
@@ -549,6 +561,7 @@ static void SCR_FitContentHeights(void) {
 
 /* Client-owned placement after layout, such as an open popup menu under its popup; lasts until the next prepare. */
 void SCR_LayoutPlaceFrame(uiFrame_t const *frame, rect_t const *rect) {
+    SCR_UseFrame(frame->number);
     runtimes[frame->number].rect = *rect;
     runtimes[frame->number].calculated = true;
 }
@@ -568,6 +581,7 @@ rect_t const *SCR_LayoutRect(uiFrame_t const *frame) {
     if (runtimes[frame->number].calculated) {
         return &runtimes[frame->number].rect;
     } else {
+        SCR_UseFrame(frame->number);
         runtimes[frame->number].calculated = true; // done here to avoid recursion
     }
     if (!SCR_LayoutContextFrameVisible(frame)) {
@@ -734,9 +748,7 @@ uiFrame_t const *SCR_ClearLayer(handle_t data, uint32_t layer) {
 
     layout_runtime_layer = layer < MAX_LAYOUT_LAYERS ? layer : MAX_LAYOUT_LAYERS;
 
-    memset(runtimes, 0, sizeof(runtimes));
-    memset(frames, 0, sizeof(frames));
-    num_frames = 0;
+    SCR_EmptyFrames();
     rect_t scene = SCR_LayoutSceneRect();
     frames[0].size.width = scene.w;
     frames[0].size.height = scene.h;
@@ -767,6 +779,7 @@ uiFrame_t const *SCR_ClearLayer(handle_t data, uint32_t layer) {
         if (nument >= MAX_LAYOUT_OBJECTS) {
             break;
         }
+        SCR_UseFrame(nument);
         uiFrame_t *ent = &frames[nument];
         ent->tex.coord[1] = 0xff;
         ent->tex.coord[3] = 0xff;
@@ -801,25 +814,8 @@ uiFrame_t const *SCR_ClearWindow(handle_t data) {
     sizeBuf_t msg, scan;
     cstring_t text;
 
+    /* Transient windows share the frame arena, under a root of their own. Navigation prepares one more than once in a frame. */
     SCR_Clear(NULL);
-    /* Transient windows share the UI frame arena but have their own roots and
-     * visibility context. Restore that context whenever one is re-prepared. */
-    layout_runtime_layer = MAX_LAYOUT_LAYERS;
-    if (data) {
-        /* Window navigation asks for the current frame arena more than once
-         * in a frame. Recreate layout geometry each time the window is
-         * prepared, just as SCR_ClearLayer does for persistent layouts. */
-        memset(runtimes, 0, sizeof(runtimes));
-        memset(frames, 0, sizeof(frames));
-        num_frames = 0;
-        rect_t scene = SCR_LayoutSceneRect();
-        frames[0].size.width = scene.w;
-        frames[0].size.height = scene.h;
-        frames[0].flags.type = FT_SCREEN;
-        runtimes[0].rect = scene;
-        runtimes[0].calculated = true;
-        layout_fit_pending = true;
-    }
     if (!layout_data) return frames;
     memcpy(&layout_size, layout_data, sizeof(layout_size));
     msg = MAKE(sizeBuf_t, .data = layout_data + sizeof(layout_size), .cursize = layout_size);
@@ -843,6 +839,7 @@ uiFrame_t const *SCR_ClearWindow(handle_t data) {
         uint32_t bits, number = MSG_ReadEntityBits(&msg, &bits);
         if (!number && !bits) break;
         if (number >= MAX_LAYOUT_OBJECTS) return frames;
+        SCR_UseFrame(number);
         uiFrame_t *ent = &frames[number];
         ent->tex.coord[1] = ent->tex.coord[3] = 0xff;
         if (!MSG_ReadDeltaUIWindowFrame(&msg, ent, number, bits) || msg.readcount >= msg.cursize) return frames;
@@ -876,5 +873,6 @@ uiFrame_t *SCR_Frame(uint32_t number) {
     if (number >= MAX_LAYOUT_OBJECTS) {
         return NULL;
     }
+    SCR_UseFrame(number); /* the caller may write to it */
     return frames + number;
 }

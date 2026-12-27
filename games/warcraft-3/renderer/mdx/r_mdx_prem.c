@@ -55,8 +55,13 @@ bool MDLX_ModelParticlePath(cstring_t authored, char *out, uint32_t size) {
  * after that sweep had already freed the child. The emitted models are a handful of small shared ones. */
 static model_t *MDLX_ModelParticleModel(mdxParticleEmitter1_t *emitter) {
     PATHSTR path;
+    bool waits;
 
     if (emitter->resolved) return emitter->particle;
+    if (MDLX_ModelParticlePath(emitter->path, path, sizeof(path))) {
+        R_W3PartModel(path, &waits);
+        if (waits) return NULL;
+    }
     emitter->resolved = true;
     if (!MDLX_ModelParticlePath(emitter->path, path, sizeof(path))) {
         /* TODO: EmitterUsesTGA billboards. No stock model has one (the three stock emitters flagged TGA name an

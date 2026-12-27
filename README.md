@@ -24,11 +24,11 @@
 <table>
 <tr>
 <td align="center" width="50%"><a href="docs/images/settings-video.jpg"><img src="docs/images/settings-video.jpg" alt="Video settings"></a><br>Video settings</td>
-<td align="center" width="50%"><a href="docs/images/settings-quality-1.jpg"><img src="docs/images/settings-quality-1.jpg" alt="Image quality, page 1"></a><br>Image quality, page 1</td>
+<td align="center" width="50%"><a href="docs/images/settings-quality.jpg"><img src="docs/images/settings-quality.jpg" alt="Image quality"></a><br>Image quality</td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="docs/images/settings-quality-2.jpg"><img src="docs/images/settings-quality-2.jpg" alt="Image quality, page 2"></a><br>Image quality, page 2</td>
-<td align="center" width="50%"><a href="docs/images/settings-quality-3.jpg"><img src="docs/images/settings-quality-3.jpg" alt="Image quality, page 3"></a><br>Image quality, page 3</td>
+<td align="center" width="50%"><a href="docs/images/settings-gameplay.jpg"><img src="docs/images/settings-gameplay.jpg" alt="Gameplay settings"></a><br>Gameplay settings</td>
+<td align="center" width="50%"><a href="docs/images/settings-quenching.jpg"><img src="docs/images/settings-quenching.jpg" alt="Quenching Mod"></a><br>Quenching Mod</td>
 </tr>
 </table>
 
@@ -41,6 +41,7 @@ It is currently built for version **3.0.1.24371** of the game.
 * Five graphics presets, from 120 FPS to best looking, or set everything yourself.
 * A controller layout made for handheld play, plus USB mouse and keyboard.
 * Campaigns, skirmish against the computer, custom maps (JASS and Lua), saving and loading.
+* The [Quenching Mod](#quenching-mod), which we recommend for the best experience. It's optional.
 
 > **Status: beta.** It runs well and you can play it now. Expect some bugs.
 
@@ -55,17 +56,17 @@ It is currently built for version **3.0.1.24371** of the game.
 | Console | A Nintendo Switch 2 that runs homebrew through [kaiHEN](https://github.com/ouncebrew/kaihen) |
 | Game | Your own copy of Warcraft III: Reforged, installed on a PC. Currently built for version `3.0.1.24371` |
 | SD card | About 35 GB free |
-| `reforged.nro` | [Download it](https://github.com/portyport/ReforgedNX2/releases/latest), or [build it yourself](docs/BUILDING.md) |
+| The app | [Download it](https://github.com/portyport/ReforgedNX2/releases/latest), or [build it yourself](docs/BUILDING.md) |
 
 ## Quick start
 
 1. **Buy and install** Warcraft III: Reforged on your PC through Battle.net, and let it finish downloading.
-2. **Download** `reforged.nro` from the [latest release](https://github.com/portyport/ReforgedNX2/releases/latest).
+2. **Download** `reforged-quenching.nro` from the [latest release](https://github.com/portyport/ReforgedNX2/releases/latest). It has the [Quenching Mod](#quenching-mod) in it, which we recommend. If you don't want the mod, get `reforged.nro`, which is much smaller.
 3. **Copy** the NRO, plus `Data` and `.build.info` from your Warcraft III folder, to the SD card:
 
    ```
    /switch/reforged-nx/
-       reforged.nro
+       reforged-quenching.nro   (or reforged.nro)
        game/
            .build.info
            Data/
@@ -78,7 +79,7 @@ The full walkthrough and fixes for common problems are in **[docs/SETUP.md](docs
 
 ## Graphics presets
 
-Pick one under Options, Video. These numbers are from playing campaign missions on a Switch 2 in handheld, in Reforged graphics, once the map had started.
+Pick one under Options, Video. These numbers are from playing campaign missions on a Switch 2 in handheld, in Reforged graphics without the Quenching Mod, once the map had started.
 
 | Preset | Frame limit | How it ran |
 |---|---|---|
@@ -89,6 +90,118 @@ Pick one under Options, Video. These numbers are from playing campaign missions 
 | **Maximum** | 30 | A steady 30 FPS once a map is going, at full size or higher |
 
 If you change a setting yourself, the preset switches to **Custom**.
+
+## Quenching Mod
+
+The [Quenching Mod](https://github.com/QuenchingCommunity) gives Reforged new light, ground, trees and plants. **We recommend it for the best experience.** You can switch it on or off on the main menu under **Quenching Mod**. There are three looks:
+
+* **Versus** is bright with short shadows, and units stand out more.
+* **Standard** is in between, for most games.
+* **RPG** is darker and richer, for campaigns and custom maps.
+
+The easiest way is `reforged-quenching.nro` from the [releases](https://github.com/portyport/ReforgedNX2/releases/latest), which has the mod's files inside. It starts with the mod on and the Balanced preset. You can also set up the complete mod from your own download. Both are explained in **[docs/QUENCHING.md](docs/QUENCHING.md)**.
+
+The mod is a bit heavier than normal Reforged graphics. On a Switch 2 with the Standard look, the second prologue mission held 30 FPS on Maximum, and Night Elf chapter 7 ran at about 47 FPS on Balanced. If a map with a big forest is slow, tick **Lighter Trees** on the same page.
+
+### What it looks like
+
+The same spots without the mod and with each look, in Reforged graphics on the highest settings. Click a picture to see it larger.
+
+<details open>
+<summary><b>Grass and forest</b></summary>
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/grass-off.jpg"><img src="docs/images/quenching/grass-off.jpg" alt="Grass and forest, Without the mod"></a><br>Without the mod</td>
+<td align="center" width="50%"><a href="docs/images/quenching/grass-versus.jpg"><img src="docs/images/quenching/grass-versus.jpg" alt="Grass and forest, Versus"></a><br>Versus</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/grass-standard.jpg"><img src="docs/images/quenching/grass-standard.jpg" alt="Grass and forest, Standard"></a><br>Standard</td>
+<td align="center" width="50%"><a href="docs/images/quenching/grass-rpg.jpg"><img src="docs/images/quenching/grass-rpg.jpg" alt="Grass and forest, RPG"></a><br>RPG</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Water</b></summary>
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/water-off.jpg"><img src="docs/images/quenching/water-off.jpg" alt="Water, Without the mod"></a><br>Without the mod</td>
+<td align="center" width="50%"><a href="docs/images/quenching/water-versus.jpg"><img src="docs/images/quenching/water-versus.jpg" alt="Water, Versus"></a><br>Versus</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/water-standard.jpg"><img src="docs/images/quenching/water-standard.jpg" alt="Water, Standard"></a><br>Standard</td>
+<td align="center" width="50%"><a href="docs/images/quenching/water-rpg.jpg"><img src="docs/images/quenching/water-rpg.jpg" alt="Water, RPG"></a><br>RPG</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Cave</b></summary>
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/cave-off.jpg"><img src="docs/images/quenching/cave-off.jpg" alt="Cave, Without the mod"></a><br>Without the mod</td>
+<td align="center" width="50%"><a href="docs/images/quenching/cave-versus.jpg"><img src="docs/images/quenching/cave-versus.jpg" alt="Cave, Versus"></a><br>Versus</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/cave-standard.jpg"><img src="docs/images/quenching/cave-standard.jpg" alt="Cave, Standard"></a><br>Standard</td>
+<td align="center" width="50%"><a href="docs/images/quenching/cave-rpg.jpg"><img src="docs/images/quenching/cave-rpg.jpg" alt="Cave, RPG"></a><br>RPG</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Ashenvale</b></summary>
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/ashenvale-off.jpg"><img src="docs/images/quenching/ashenvale-off.jpg" alt="Ashenvale, Without the mod"></a><br>Without the mod</td>
+<td align="center" width="50%"><a href="docs/images/quenching/ashenvale-versus.jpg"><img src="docs/images/quenching/ashenvale-versus.jpg" alt="Ashenvale, Versus"></a><br>Versus</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/ashenvale-standard.jpg"><img src="docs/images/quenching/ashenvale-standard.jpg" alt="Ashenvale, Standard"></a><br>Standard</td>
+<td align="center" width="50%"><a href="docs/images/quenching/ashenvale-rpg.jpg"><img src="docs/images/quenching/ashenvale-rpg.jpg" alt="Ashenvale, RPG"></a><br>RPG</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Snow</b></summary>
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/snow-off.jpg"><img src="docs/images/quenching/snow-off.jpg" alt="Snow, Without the mod"></a><br>Without the mod</td>
+<td align="center" width="50%"><a href="docs/images/quenching/snow-versus.jpg"><img src="docs/images/quenching/snow-versus.jpg" alt="Snow, Versus"></a><br>Versus</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/snow-standard.jpg"><img src="docs/images/quenching/snow-standard.jpg" alt="Snow, Standard"></a><br>Standard</td>
+<td align="center" width="50%"><a href="docs/images/quenching/snow-rpg.jpg"><img src="docs/images/quenching/snow-rpg.jpg" alt="Snow, RPG"></a><br>RPG</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>The Barrens</b></summary>
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/barrens-off.jpg"><img src="docs/images/quenching/barrens-off.jpg" alt="The Barrens, Without the mod"></a><br>Without the mod</td>
+<td align="center" width="50%"><a href="docs/images/quenching/barrens-versus.jpg"><img src="docs/images/quenching/barrens-versus.jpg" alt="The Barrens, Versus"></a><br>Versus</td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="docs/images/quenching/barrens-standard.jpg"><img src="docs/images/quenching/barrens-standard.jpg" alt="The Barrens, Standard"></a><br>Standard</td>
+<td align="center" width="50%"><a href="docs/images/quenching/barrens-rpg.jpg"><img src="docs/images/quenching/barrens-rpg.jpg" alt="The Barrens, RPG"></a><br>RPG</td>
+</tr>
+</table>
+
+</details>
 
 ## Out of scope
 
@@ -154,7 +267,7 @@ If the skill needs a target, point at it with the left stick and press A. B or X
 
 Some skills, like Heal, can cast on their own. Point at the skill in the grid and press B to turn that on or off.
 
-**Auto Aim** picks the target for your heroes' skills, so you don't have to point. Attack spells go to the strongest enemy nearby, and heals and shields go to the friend who needs them most. If there's nobody to aim at, you point as usual. It's off by default. To turn it on, go to Options, then Interface, page 3.
+**Auto Aim** picks the target for your heroes' skills, so you don't have to point. Attack spells go to the strongest enemy nearby, and heals and shields go to the friend who needs them most. If there's nobody to aim at, you point as usual. It's off by default. To turn it on, go to Options, then Gameplay.
 
 ### Building and menus
 
@@ -178,13 +291,14 @@ Some custom maps, like racing maps, are played with keyboard keys. In those, the
 
 ### Changing the layout
 
-This is the **Handheld** layout. To try **Standard** or **Classic**, or to change the pointer speed, go to Options, then Interface, and look for "Controller" on the last page.
+This is the **Handheld** layout. To try **Standard** or **Classic**, or to change the pointer speed, go to Options, then Controller.
 
 ## Documentation
 
 | | |
 |---|---|
 | [docs/SETUP.md](docs/SETUP.md) | Installing it, folder layout, troubleshooting |
+| [docs/QUENCHING.md](docs/QUENCHING.md) | Playing with the Quenching Mod |
 | [docs/BUILDING.md](docs/BUILDING.md) | Building the NRO and the PC version |
 | [docs/CREDITS.md](docs/CREDITS.md) | Credits and licences |
 
@@ -204,6 +318,7 @@ Open an issue with the map, the graphics mode, what you did, and `reforged.log` 
 * **[open-work-work](https://github.com/saschb2b/open-work-work)** by saschb2b and contributors. This is a fork of their engine. Most of the game logic is theirs, and so is the Classic renderer we built on.
 * **[openwarcraft3](https://github.com/corepunch/openwarcraft3)** by corepunch, the engine open-work-work itself grew from.
 * **[W3AndroidEngine / Warsmash Reforged](https://github.com/nikoltu/W3AndroidEngine)** by nikoltu, which carries on Retera's Warsmash. It showed how the newer Reforged formats behave. It was used as a reference only, and none of its code is in here.
+* **[Quenching Mod](https://github.com/QuenchingCommunity/Quenching-Assets)** by the Quenching Community, for the mod itself: the files in [mods/quenching](https://github.com/portyport/ReforgedNX2/tree/main/mods/quenching) are theirs, and our three Quenching looks follow the mod's.
 * **[kaiHEN](https://github.com/ouncebrew/kaihen)**, **[libounce](https://github.com/ouncebrew/libounce)** and **[OunceVK](https://github.com/ouncebrew/ouncevk)** by ouncebrew, for Switch 2 homebrew and the Vulkan driver.
 * **[devkitPro](https://devkitpro.org/)**, **libnx**, **Mesa/NVK**, **FFmpeg**, **SDL** and **Lua**.
 
@@ -213,7 +328,7 @@ The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 
 * This is an unofficial fan project. **It is not affiliated with, endorsed by, or sponsored by Blizzard Entertainment, Microsoft or Nintendo.**
 * *Warcraft*, *Reign of Chaos*, *The Frozen Throne* and *Reforged* are trademarks of Blizzard Entertainment, Inc. The names are used only to say what this works with.
-* The art in the screenshots belongs to Blizzard Entertainment.
-* No game files, keys, cracks or DRM bypasses are included. Blizzard's program is neither needed nor changed. You supply your own legally bought copy.
+* The art in the screenshots belongs to Blizzard Entertainment. So does the original art behind some of the Quenching Mod's files in `mods/quenching` and `reforged-quenching.nro`, which are fan edits.
+* No unedited game files, keys, cracks or DRM bypasses are included. Blizzard's program is neither needed nor changed. You supply your own legally bought copy.
 * The source is under the **MIT licence** (see [LICENSE](https://github.com/portyport/ReforgedNX2/blob/main/LICENSE)). The `reforged.nro` download includes FFmpeg, so that file is under the GPL. Bundled and linked libraries keep their own licences.
 * Homebrew is at your own risk. It can get a console banned from Nintendo's online services.

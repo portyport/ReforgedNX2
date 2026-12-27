@@ -2,7 +2,6 @@
 #include "cl_clock.h"
 
 #define MAX_MISSILES 64
-#define CONFIRMATION_ROUNDS 2 // times the arrows of an order run to its point
 #define MAX_FLOATING_TEXTS 128     /* entries; fits 100 WC3 tags plus transient labels without dropping script text */
 #define MAX_ENTITY_INDICATORS 32     /* entries; repeated calls for one entity reuse its slot */
 #define ENTITY_INDICATOR_LOOKUP_SIZE 64 /* power-of-two, at most half filled */
@@ -344,11 +343,11 @@ static renderEntity_t CL_BuildConfirmationEntity(moveConfirmation_t const *mc, m
     return ent;
 }
 
-/* The arrows run to the point CONFIRMATION_ROUNDS times and are gone. Past the end of its animation a model stands in the
+/* The arrows run to the point once and are gone. Past the end of its animation a model stands in the
  * pose it was made in: kept for a second, the arrows of 567 ms jumped back out and stood there for the rest. */
 static bool CL_ConfirmationPlace(uint32_t age, uint32_t length, float *place) {
-    if (!length || age >= length * CONFIRMATION_ROUNDS) return false;
-    *place = (float)(age % length) / (float)length;
+    if (age >= length) return false;
+    *place = (float)age / (float)length;
     return true;
 }
 
@@ -518,14 +517,15 @@ TEST(client_tent, confirmation_carries_walkable_ground_conform_contract) {
     cl.time = old_time;
 }
 
-TEST(client_tent, the_arrows_of_an_order_run_twice_and_are_gone) {
-    float first, second;
-    T_ASSERT(CL_ConfirmationPlace(300, 567, &first) && CL_ConfirmationPlace(867, 567, &second));
-    T_FEQ(first, 300.0f / 567.0f, 0.001f); T_FEQ(second, first, 0.001f);
-    T_ASSERT(CL_ConfirmationPlace(566, 567, &first) && CL_ConfirmationPlace(1133, 567, &second));
-    T_ASSERT(first < 1.0f && second < 1.0f); /* never at the end, where the model has no pose */
-    T_ASSERT(!CL_ConfirmationPlace(1134, 567, &first));
-    T_ASSERT(!CL_ConfirmationPlace(0, 0, &first));
+TEST(client_tent, the_arrows_of_an_order_run_once_and_are_gone) {
+    float place;
+    T_ASSERT(CL_ConfirmationPlace(300, 567, &place));
+    T_FEQ(place, 300.0f / 567.0f, 0.001f);
+    T_ASSERT(CL_ConfirmationPlace(566, 567, &place));
+    T_ASSERT(place < 1.0f); /* never at the end, where the model has no pose */
+    T_ASSERT(!CL_ConfirmationPlace(567, 567, &place));
+    T_ASSERT(!CL_ConfirmationPlace(867, 567, &place));
+    T_ASSERT(!CL_ConfirmationPlace(0, 0, &place));
 }
 
 static terrainDeform_t test_deform;

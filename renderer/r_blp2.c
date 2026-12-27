@@ -132,9 +132,8 @@ texture_t *R_LoadTextureBLP2(handle_t data, uint32_t filesize) {
         fprintf(stderr, "R_LoadTextureBLP2: a file of %u bytes is cut off or too large a picture\n", filesize);
         return NULL;
     }
-    struct tBLP2Header* pBLPInfos = ri.MemAlloc(sizeof(struct tBLP2Header));
+    struct tBLP2Header header = *file, *pBLPInfos = &header;
     uint8_t hasMipLevels;
-    memcpy(pBLPInfos, data, sizeof(struct tBLP2Header));
     hasMipLevels = pBLPInfos->hasMipLevels;
     if (!hasMipLevels) {
         pBLPInfos->nbMipLevels = 1;

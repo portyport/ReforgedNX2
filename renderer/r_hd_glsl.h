@@ -28,7 +28,58 @@
 #define POINT_SHADOW_FAR 1536
 #define POINT_SHADOW_SPREAD_GLSL "6.0" // tangent of half the picture's angle: past it the light is too flat to matter
 #define POINT_SHADOW_SPREAD 6.0f
+#define CLOUD_CELLS 16 // cells of the largest noise along the clouds' picture, 1000 world units each
+#define CLOUD_SIDE 512 // its texels
+/* The Quenching Mod's looks (docs/nx/quenching.md#looks): HD_LOOK is the look's number, quenchingLook_t. Each has its own
+ * programs, so without the mod nothing of this is in them and the names below are constants that fall away. */
+#define BZ_HD_LOOK_GLSL \
+    "#ifdef HD_LOOK\n" \
+    "const int HD_VERSUS = 1, HD_RPG = 3;\n" \
+    "float hd_edge = 0.5, hd_dark = 0.6, hd_mirroring = 0.75, hd_open = 1.0, hd_diffuse = 1.0, hd_lift = 0.0;\n" \
+    /* What hd_shade makes of a texel's roughness ends at texel * 0.7 + 0.25. */ \
+    "vec3 hd_look_orm(vec3 orm, float rough) {\n" \
+    "  return vec3(orm.r, (clamp(rough, 0.0, 1.0) * 0.7 + 0.2) / 0.9, orm.b * 0.75);\n" \
+    "}\n" \
+    "void hd_look_ground(inout vec3 orm) {\n" \
+    "  orm = hd_look_orm(orm, HD_LOOK == HD_VERSUS ? (orm.g + 0.05) * 1.1 : (orm.g - 0.1) * 0.9);\n" \
+    "  hd_diffuse = (HD_LOOK == HD_VERSUS ? 1.6 : HD_LOOK == HD_RPG ? 1.25 : 1.0);\n" \
+    "  hd_lift = u_groundGain.y;\n" \
+    "}\n" \
+    "void hd_look_plant(inout vec3 orm) {\n" \
+    "  orm = hd_look_orm(orm, orm.g);\n" \
+    "  hd_open = 4.0;\n" \
+    "  hd_diffuse = HD_LOOK == HD_VERSUS ? 1.6 : 1.0;\n" \
+    "}\n" \
+    "void hd_look_model(inout vec3 color, inout vec3 orm) {\n" \
+    "  color += 0.034 * smoothstep(0.02, 0.04, max(color.r, max(color.g, color.b)));\n" /* black cloth and metal keep a shape */ \
+    "  color *= HD_LOOK == HD_VERSUS ? 0.95 : 0.75;\n" \
+    "  orm = hd_look_orm(orm, HD_LOOK == HD_VERSUS ? (orm.g + 0.05) * 1.1 : HD_LOOK == HD_RPG ? (orm.g - 0.1) * 0.95 : orm.g);\n" \
+    "  if (HD_LOOK == HD_VERSUS) hd_edge = 1.0, hd_dark = 1.0, hd_mirroring = 1.0, hd_diffuse = 1.25, hd_lift = 0.01;\n" \
+    "  if (HD_LOOK == HD_RPG) hd_diffuse = 1.25, hd_lift = 0.05;\n" \
+    "}\n" \
+    /* Shadows of clouds that drift over the land: r_clouds.c. */ \
+    "float hd_clouds(vec2 world) {\n" \
+    "  vec2 at = world - vec2(80.0, 60.0) * u_clouds;\n" \
+    "  at = vec2(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8) * 0.001;\n" /* turned, or its rows run along the tiles */ \
+    "  float covered = textureLod(u_cloudMap, at / " R_GLSL_INT(CLOUD_CELLS) ".0, 0.0).r;\n" \
+    "  return HD_LOOK == HD_RPG ? 1.5 - covered : 1.4 - 0.7 * covered;\n" \
+    "}\n" \
+    /* From the sums to a colour within 0 to 1: the look's exposure, and what is bright bends toward white by its brightest part. */ \
+    "vec3 hd_look_finish(vec3 c, vec2 world) {\n" \
+    "  if (HD_LOOK != HD_VERSUS) c *= hd_clouds(world);\n" \
+    "  float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));\n" \
+    "  if (HD_LOOK == HD_RPG) c = mix(vec3(grey), c, 0.95) * 0.85;\n" \
+    "  if (HD_LOOK == HD_VERSUS) c = mix(vec3(grey), c, 0.94);\n" \
+    "  c = max(c * (HD_LOOK == HD_VERSUS ? 1.4 : HD_LOOK == HD_RPG ? 1.2 : 1.5), 0.0);\n" \
+    "  float top = max(c.r, max(c.g, c.b));\n" \
+    "  return top > 0.7 ? c * ((0.7 + 0.3 * (top - 0.7) / (top - 0.4)) / top) : c;\n" \
+    "}\n" \
+    "#else\n" \
+    "const float hd_edge = 1.0, hd_dark = 1.0, hd_mirroring = 1.0, hd_open = 1.0, hd_diffuse = 1.0, hd_lift = 0.0;\n" \
+    "#endif\n"
+
 #define BZ_HD_GLSL(max_lights) \
+    BZ_HD_LOOK_GLSL \
     "const float HD_BLUR_LEVELS = 4.0;\n" /* levels at the end too small to serve as reflections */ \
     "const float HD_GROUND_SHARE = 0.4, HD_MODEL_SHARE = 1.0;\n" /* of the sky's brightness, what each of them gets */ \
     "const float HD_LIT_TINT = 0.675, HD_SHADE_TINT = 0.325;\n" /* the sun's share of the light's colour */ \
@@ -75,8 +126,8 @@
     "  vec3 h = normalize(toLight + view);\n" \
     "  float nv = max(dot(n, view), 0.0), nh = dot(n, h), a2 = rough * rough * rough * rough;\n" \
     "  float k = (rough + 1.0) * (rough + 1.0) * 0.125, d = nh * nh * (a2 - 1.0) + 1.0;\n" \
-    "  float seen = min(0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k)), 1.0);\n" \
-    "  vec3 f = mirror + (1.0 - mirror) * pow(1.0 - clamp(dot(view, h), 0.0, 1.0), 5.0);\n" \
+    "  float seen = min(0.25 * hd_open / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k)), 1.0);\n" \
+    "  vec3 f = mirror + (hd_edge - mirror) * pow(1.0 - clamp(dot(view, h), 0.0, 1.0), 5.0);\n" \
     "  return f * min(a2 / max(d * d, 1.0e-7) * seen, 64.0);\n" \
     "}\n" \
     /* What a point light's picture of the ground under it says of a place: R_RenderPointShadows. */ \
@@ -97,7 +148,7 @@
     "}\n" \
     "vec3 hd_shade(vec3 color, vec3 orm, vec3 n, vec3 view, vec3 worldPos, float shadow, bool glossy, float share) {\n" \
     "  float rough = clamp(orm.g, 0.0, 1.0) * 0.9 + 0.05, metal = orm.b;\n" \
-    "  vec3 diffuse = color * (1.0 - metal), mirror = color * metal, sum = vec3(0.0), sun = vec3(0.0), fill = vec3(0.0);\n" \
+    "  vec3 diffuse = min((color * hd_diffuse + hd_lift) * (1.0 - metal), 1.0), mirror = color * metal, sum = vec3(0.0), sun = vec3(0.0), fill = vec3(0.0);\n" \
     "  vec3 toSun = vec3(0.0, 0.0, 1.0);\n" \
     "  float shaded = 0.4;\n" /* the shaded end's strength over the lit one's */ \
     "  for (int i = 0; i < " R_GLSL_INT(max_lights) "; ++i) {\n" \
@@ -117,7 +168,7 @@
     "      fill += light[3].rgb * light[3].a;\n" \
     "      if (type != 1) { fill += radiance; continue; }\n" \
     "      way = normalize(-light[1].xyz);\n" \
-    "      if (i == 0) { sun = radiance; toSun = way; shaded = light[1].w; continue; }\n" \
+    "      if (i == 0) { sun = radiance; toSun = way; shaded = light[1].w * hd_dark; continue; }\n" \
     "    }\n" \
     "    float nl = max(dot(n, way), 0.0);\n" \
     "    if (nl <= 0.0) continue;\n" \
@@ -135,7 +186,7 @@
     "  vec2 reflects = max(vec2(-1.04, 1.04) * k + r.zw, 0.0);\n" \
     "  vec3 mirrored = hd_mirrored(reflect(-view, n), rough * max(u_environmentLevels - HD_BLUR_LEVELS, 0.0));\n" \
     /* The sun's highlight is a picture in what lies around, as the reflection is: dark where that is dark. */ \
-    "  vec3 seen = (mirror * reflects.x + reflects.y) * (HD_PI * shaded * strength);\n" \
+    "  vec3 seen = (mirror * reflects.x + reflects.y * hd_edge) * (HD_PI * shaded * strength * hd_mirroring);\n" \
     "  if (nl > 0.0) seen += sun * (strength * nl) * hd_glint(toSun, nl, n, view, mirror, rough);\n" \
     "  return sum + mirrored * seen;\n" \
     "}\n"
@@ -146,7 +197,10 @@
     UNIFORM(around,            UT_SAMPLER_CUBE, PRECISION_HIGH), \
     UNIFORM(aroundNight,       UT_SAMPLER_CUBE, PRECISION_HIGH), \
     UNIFORM(pointShadows,      UT_SAMPLER_2D,   PRECISION_HIGH), \
+    UNIFORM(cloudMap,          UT_SAMPLER_2D,   PRECISION_LOW), \
     UNIFORM(night,             UT_FLOAT,        PRECISION_LOW), \
+    UNIFORM_AT(scene.clouds, clouds, UT_FLOAT,  PRECISION_HIGH), \
+    UNIFORM_AT(scene.groundGain, groundGain, UT_FLOAT_VEC2, PRECISION_LOW), \
     UNIFORM(environmentLevels, UT_FLOAT,        PRECISION_LOW)
 
 #endif

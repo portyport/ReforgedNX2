@@ -8,6 +8,12 @@
 | [openwarcraft3](https://github.com/corepunch/openwarcraft3) by corepunch | The engine open-work-work was built from | MIT |
 | [W3AndroidEngine (Warsmash Reforged)](https://github.com/nikoltu/W3AndroidEngine) by nikoltu, after Retera's Warsmash | A reference for how Reforged's newer formats and effects behave. **No code from it is used here** | AGPL-3.0 |
 
+## Mods
+
+| Project | What it gave us | Licence |
+|---|---|---|
+| [Quenching Mod](https://github.com/QuenchingCommunity/Quenching-Assets) by the Quenching Community | The art you see when you turn the mod on, and the three looks our shaders follow. The files in `mods/quenching` and in the Quenching build are theirs. Some are edits of Warcraft III's art, which belongs to Blizzard Entertainment. Their shaders and client are not included | CC0-1.0 for its assets, as its repository says. That doesn't cover Blizzard's part |
+
 ## Switch 2 homebrew
 
 | Project | What it does | Licence |

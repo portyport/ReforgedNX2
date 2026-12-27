@@ -47,10 +47,10 @@ typedef struct {
 /* Per-build heatmap node.  x/y are NOT stored here — they are derivable
  * from the flat array index (x = index % width, y = index / width).
  * 'price' is the shortest-path cost to the goal (INT_MAX = unreached); 'closed'
- * is the SPFA "currently in the relaxation queue" flag. */
+ * is the SPFA "currently in the relaxation queue" flag, and 'blocked' a cell the build's mover cannot stand on. */
 typedef struct routeNode_s {
     int price;
-    bool closed;
+    bool closed, blocked;
 } routeNode_t;
 
 typedef struct {
@@ -79,6 +79,7 @@ struct {
     uint32_t *nowater_prefix;  /* summed-area table for static nowater cells */
     uint32_t *walk_water_prefix;   /* summed-area table for cells with both walk and water blockers */
     uint8_t *approach_mask;    /* reusable footprint-approach proximity/candidate mask */
+    uint8_t *pathable;         /* scratch: one row of pathable_row's answers */
     uint8_t *stamped;          /* cells of original some footprint of the last bake covers; the rest are terrain */
 } pathmap = { 0 };
 
@@ -334,6 +335,7 @@ void CM_SetupPathMap(uint32_t width, uint32_t height, uint8_t const *cells) {
     SAFE_DELETE(pathmap.walk_water_prefix, MemFree);
     SAFE_DELETE(pathmap.approach_mask, MemFree);
     SAFE_DELETE(pathmap.stamped, MemFree);
+    SAFE_DELETE(pathmap.pathable, MemFree);
     FOR_LOOP(i, 4 * PATH_FOOTPRINT_MAX_CELLS) {
         SAFE_DELETE(static_components[i / PATH_FOOTPRINT_MAX_CELLS][i % PATH_FOOTPRINT_MAX_CELLS].label, MemFree);
         static_components[i / PATH_FOOTPRINT_MAX_CELLS][i % PATH_FOOTPRINT_MAX_CELLS].revision = 0;
@@ -357,13 +359,14 @@ void CM_SetupPathMap(uint32_t width, uint32_t height, uint8_t const *cells) {
     pathmap.heatmap = MemAlloc(n * sizeof(routeNode_t));
     pathmap.queue = MemAlloc((n + 1) * sizeof(uint32_t));
     pathmap.pathnodes = MemAlloc(n * sizeof(pathNode_t));
-    pathmap.pathheap = MemAlloc(n * sizeof(uint32_t));
+    pathmap.pathheap = MemAlloc((n + 1) * sizeof(uint32_t)); /* region labels count from 1 */
     pathmap.obstacle_prefix = MemAlloc((width + 1) * (height + 1) * sizeof(uint32_t));
     pathmap.nofly_prefix = MemAlloc((width + 1) * (height + 1) * sizeof(uint32_t));
     pathmap.nowater_prefix = MemAlloc((width + 1) * (height + 1) * sizeof(uint32_t));
     pathmap.walk_water_prefix = MemAlloc((width + 1) * (height + 1) * sizeof(uint32_t));
     pathmap.approach_mask = MemAlloc(n);
     pathmap.stamped = MemAlloc(n);
+    pathmap.pathable = MemAlloc(width);
 
     if (cells) {
         memcpy(pathmap.terrain, cells, n);
@@ -437,16 +440,21 @@ static void reset_pathmap_data(void) {
     }
 }
 
-static void clear_heatmap(void) {
-    /* Reset every cell to "unreached" (price = INT_MAX) and out-of-queue before
-     * an SPFA build.  Not a memset: price must be INT_MAX, not 0. */
-    FOR_LOOP(i, pathmap.width * pathmap.height) {
-        pathmap.heatmap[i].price = INT_MAX;
-        pathmap.heatmap[i].closed = false;
+static bool is_pathable_node_original_for_radius_cells_flags(int x, int y, int radius_cells, uint8_t blocked_flags);
+static void pathable_row(uint8_t *out, int y, int radius_cells, uint8_t blocked_flags);
+
+/* Reset every cell to "unreached" (price = INT_MAX) and out-of-queue before an SPFA build, and note where the mover
+ * cannot stand: the flood asks that of each cell's eight neighbours, and working it out there was half its time. The
+ * notes hold for the whole build, since a static change cancels it (heatmap_cache_invalidate). */
+static void clear_heatmap(int radius_cells, uint8_t blocked_flags) {
+    FOR_LOOP(y, pathmap.height) {
+        routeNode_t *const row = &pathmap.heatmap[y * pathmap.width];
+        pathable_row(pathmap.pathable, (int)y, radius_cells, blocked_flags);
+        FOR_LOOP(x, pathmap.width)
+            row[x] = (routeNode_t){ .price = INT_MAX, .blocked = !pathmap.pathable[x] };
     }
 }
 
-static bool is_pathable_node_original_for_radius_cells_flags(int x, int y, int radius_cells, uint8_t blocked_flags);
 static bool is_pathable_node_original_for_radius_cells(int x, int y, int radius_cells);
 
 static bool path_ok(int x, int y, int radius, uint8_t flags) {
@@ -457,7 +465,7 @@ static void begin_heatmap_build(heatmapJob_t *job, point2_t target, int radius_c
     uint32_t const width = pathmap.width;
     uint32_t const ti = (uint32_t)target.x + (uint32_t)target.y * width;
 
-    clear_heatmap();
+    clear_heatmap(radius_cells, blocked_flags);
     job->target = target;
     job->radius_cells = radius_cells;
     job->blocked_flags = normalize_blocked_flags(blocked_flags);
@@ -497,7 +505,7 @@ static bool step_heatmap_build(heatmapJob_t *job, uint32_t work_budget) {
         FOR_LOOP(i, 8) {
             int const nx = ux + dx[i];
             int const ny = uy + dy[i];
-            if (!is_pathable_node_original_for_radius_cells_flags(nx, ny, job->radius_cells, job->blocked_flags))
+            if (!is_valid_point(nx, ny) || pathmap.heatmap[nx + ny * width].blocked)
                 continue;
             pathable_neighbors |= 1 << i;
             if (i >= 4) {
@@ -993,6 +1001,17 @@ static bool is_pathable_node_original_flags(int x, int y, uint8_t blocked_flags)
     return is_valid_point(x, y) && !is_obstacle_original_flags(x, y, blocked_flags);
 }
 
+/* The summed-area table of a kind of blocking, brought up to date, or NULL when it has none. */
+static uint32_t const *static_prefix_for(uint8_t flags) {
+    uint32_t const *prefix = flags == CM_PATHING_UNWALKABLE ? pathmap.obstacle_prefix
+        : flags == CM_PATHING_UNFLYABLE ? pathmap.nofly_prefix
+        : flags == CM_PATHING_UNSWIMMABLE ? pathmap.nowater_prefix
+        : flags == (CM_PATHING_REQUIRE_ALL | CM_PATHING_UNWALKABLE | CM_PATHING_UNSWIMMABLE) ? pathmap.walk_water_prefix
+        : NULL;
+    if (prefix && static_prefix_stale) rebuild_static_obstacle_prefix();
+    return prefix;
+}
+
 static bool is_pathable_node_original_for_radius_cells_flags(int x, int y, int radius_cells, uint8_t blocked_flags) {
     int const x0 = x - radius_cells / 2, y0 = y - radius_cells / 2; /* footprint_cells' square */
     int const x1 = x + (radius_cells - 1) / 2, y1 = y + (radius_cells - 1) / 2;
@@ -1004,12 +1023,7 @@ static bool is_pathable_node_original_for_radius_cells_flags(int x, int y, int r
 
     if (x0 < 0 || y0 < 0 || x1 >= (int)pathmap.width || y1 >= (int)pathmap.height)
         return false;
-    prefix = flags == CM_PATHING_UNWALKABLE ? pathmap.obstacle_prefix
-           : flags == CM_PATHING_UNFLYABLE ? pathmap.nofly_prefix
-           : flags == CM_PATHING_UNSWIMMABLE ? pathmap.nowater_prefix
-           : flags == (CM_PATHING_REQUIRE_ALL | CM_PATHING_UNWALKABLE | CM_PATHING_UNSWIMMABLE) ? pathmap.walk_water_prefix
-           : NULL;
-    if (prefix && static_prefix_stale) rebuild_static_obstacle_prefix();
+    prefix = static_prefix_for(flags);
     if (!prefix) {
         for (int py = y0; py <= y1; py++)
             for (int px = x0; px <= x1; px++)
@@ -1027,6 +1041,22 @@ static bool is_pathable_node_original_for_radius_cells_flags(int x, int y, int r
             - prefix[(x1 + 1) + y0 * stride]
             + prefix[x0 + y0 * stride];
     return blocked == 0;
+}
+
+/* is_pathable_node_original_for_radius_cells_flags of every cell of row y: the same sums, each table row read once. */
+static void pathable_row(uint8_t *out, int y, int radius_cells, uint8_t blocked_flags) {
+    int const width = (int)pathmap.width, left = radius_cells / 2, right = (radius_cells - 1) / 2;
+    uint32_t const *prefix = static_prefix_for(normalize_blocked_flags(blocked_flags));
+    if (!prefix) {
+        FOR_LOOP(x, width) out[x] = is_pathable_node_original_for_radius_cells_flags((int)x, y, radius_cells, blocked_flags);
+        return;
+    }
+    memset(out, 0, (size_t)width);
+    if (y - left < 0 || y + right >= (int)pathmap.height) return;
+    uint32_t const *const low = prefix + (uint32_t)(y - left) * (pathmap.width + 1);
+    uint32_t const *const high = prefix + (uint32_t)(y + right + 1) * (pathmap.width + 1);
+    for (int x = left; x < width - right; x++)
+        out[x] = high[x + right + 1] - high[x - left] - low[x + right + 1] + low[x - left] == 0;
 }
 
 static bool is_pathable_node_original_for_radius_cells(int x, int y, int radius_cells) {
@@ -1072,35 +1102,52 @@ static bool closest_pathable_node_original_flags(vec2_t const *location, float r
     return found;
 }
 
-/* Label every connected region of cells that one kind and size of mover can stand on. Four neighbours give the routing flood's own
- * regions: it takes a diagonal only when both cardinal cells are pathable. pathheap is the queue; bounded A* uses it
- * only within one synchronous call. */
+/* The region a provisional label has been joined to so far; a region's root is its lowest label. */
+static uint32_t label_root(uint32_t *joined, uint32_t label) {
+    while (joined[label] != label) label = joined[label] = joined[joined[label]];
+    return label;
+}
+
+/* Label every connected region of cells that one kind and size of mover can stand on. Four neighbours give the
+ * routing flood's own regions: it takes a diagonal only when both cardinal cells are pathable. Row by row, a cell
+ * takes the label to its left or below it, joining the two when they differ; a second pass numbers the regions in
+ * the order of their first cells. Each felled tree and new building asks for this, and the flood from cell to cell
+ * that gave the same numbers took five times as long. pathheap holds the joins; bounded A* uses it only within one
+ * synchronous call. */
 static void label_static_components(uint32_t *label, int radius_cells, uint8_t blocked_flags) {
-    uint32_t const n = pathmap.width * pathmap.height;
-    static point2_t const steps[] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-    uint32_t next = 0;
+    uint32_t const width = pathmap.width, n = width * pathmap.height;
+    uint32_t *const joined = pathmap.pathheap;
+    uint8_t const *const free_cell = pathmap.pathable;
+    uint32_t count = 0, next = 0;
 
     PERF_INC(region_labels);
-    memset(label, 0, n * sizeof(uint32_t));
-    FOR_LOOP(seed, n) {
-        uint32_t head = 0, tail = 0;
-        if (label[seed] ||
-            !is_pathable_node_original_for_radius_cells_flags(seed % pathmap.width, seed / pathmap.width, radius_cells, blocked_flags))
-            continue;
-        label[seed] = ++next;
-        pathmap.pathheap[tail++] = seed;
-        while (head < tail) {
-            uint32_t const cell = pathmap.pathheap[head++];
-            FOR_LOOP(i, 4) {
-                int const x = (int)(cell % pathmap.width) + steps[i].x, y = (int)(cell / pathmap.width) + steps[i].y;
-                if (!is_valid_point(x, y) || label[x + y * pathmap.width] ||
-                    !is_pathable_node_original_for_radius_cells_flags(x, y, radius_cells, blocked_flags))
-                    continue;
-                label[x + y * pathmap.width] = next;
-                pathmap.pathheap[tail++] = x + y * pathmap.width;
+    joined[0] = 0;
+    FOR_LOOP(y, pathmap.height) {
+        uint32_t *const row = label + y * width;
+        uint32_t const *const below = y ? row - width : NULL;
+        uint32_t own = 0;
+        bool met = false; /* the cell to the left touches a region below, which is this one */
+        pathable_row(pathmap.pathable, (int)y, radius_cells, blocked_flags);
+        FOR_LOOP(x, width) {
+            uint32_t const under = below && free_cell[x] ? below[x] : 0;
+            if (!free_cell[x]) {
+                row[x] = own = 0, met = false;
+                continue;
             }
+            if (under && !own)
+                own = label_root(joined, under);
+            else if (under && !met) {
+                uint32_t const a = label_root(joined, own), b = label_root(joined, under);
+                own = MIN(a, b), joined[MAX(a, b)] = own;
+            } else if (!own)
+                own = ++count, joined[own] = own;
+            met = under != 0;
+            row[x] = own;
         }
     }
+    /* A label is joined to a lower one, whose number is known by then. */
+    for (uint32_t i = 1; i <= count; i++) joined[i] = joined[i] == i ? ++next : joined[joined[i]];
+    FOR_LOOP(i, n) label[i] = joined[label[i]];
 }
 
 /* The labels for a mover of this size and kind, made again on the first query after a static footprint change, not on

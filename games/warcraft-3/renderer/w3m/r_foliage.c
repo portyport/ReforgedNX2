@@ -67,6 +67,7 @@ typedef struct {
     growth_t *growth;
 } patch_t;
 typedef struct { vec2_t at; float reach; } foundation_t;
+typedef struct { box3_t box; uint32_t ground; bool visible; } plot_t; /* a patch's place in this frame; ground: its signature without buildings */
 
 static struct {
     bool read; /* the table, for this map */
@@ -78,6 +79,9 @@ static struct {
     placed_t *placed;
     uint32_t num_placed, max_placed, uploads;
     uint64_t starts; /* performance counts spent on them in this frame */
+    plot_t plots[2 * PATCH_REACH + 1][2 * PATCH_REACH + 1];
+    foundation_t *built; /* every building's in this frame */
+    uint32_t num_built, max_built;
 } foliage;
 
 static void R_FreeGrowth(patch_t *patch) {
@@ -101,6 +105,7 @@ void R_ClearFoliage(void) {
     FOR_LOOP(i, PATCHES) R_FreePatch(foliage.patches + i);
     FOR_LOOP(i, foliage.num_models) R_ReleaseRegisteredModel(foliage.models[i]);
     SAFE_DELETE(foliage.placed, ri.MemFree);
+    SAFE_DELETE(foliage.built, ri.MemFree);
     memset(&foliage, 0, sizeof(foliage));
 }
 
@@ -384,14 +389,10 @@ static bool R_MayGrow(void) {
     return !foliage.starts || (float)foliage.starts * 1000.0f / (float)SDL_GetPerformanceFrequency() < PATCH_STARTS_MS;
 }
 
-/* The patch as it stands now, or NULL when it is out of view or every slot is wanted. `ahead`: it is wanted for the next
- * frames, and may lie as far as its own length from the view. */
-static patch_t *R_FoliagePatch(war3map_t const *map, uint32_t px, uint32_t py, bool ahead) {
+static void R_SeePlot(war3map_t const *map, uint32_t px, uint32_t py, uint32_t share, plot_t *plot) {
     uint32_t const x0 = px * PATCH_CELLS, y0 = py * PATCH_CELLS;
     box3_t box = { .min = { map->center.x + x0 * TILE_SIZE, map->center.y + y0 * TILE_SIZE, FLT_MAX }, .max = { 0, 0, -FLT_MAX } };
-    uint32_t signature = R_FoliageHash(2166136261u, (uint32_t)(R_FoliageShare() * 64.0f)), num_built = 0;
-    foundation_t built[PATCH_FOUNDATIONS];
-    patch_t *slot = NULL;
+    uint32_t signature = share;
     box.max.x = box.min.x + PATCH_CELLS * TILE_SIZE, box.max.y = box.min.y + PATCH_CELLS * TILE_SIZE;
     FOR_LOOP(y, PATCH_CELLS + 1) FOR_LOOP(x, PATCH_CELLS + 1) {
         uint32_t const cx = MIN(x0 + x, map->width - 1), cy = MIN(y0 + y, map->height - 1);
@@ -399,21 +400,44 @@ static patch_t *R_FoliagePatch(war3map_t const *map, uint32_t px, uint32_t py, b
         box.min.z = MIN(box.min.z, z), box.max.z = MAX(box.max.z, z + PLANT_HEIGHT);
         signature = R_FoliageHash(R_FoliageHash(signature, (uint32_t)(int)(z / 2.0f)), R_CornerKind(map, cx, cy));
     }
-    bool const visible = Frustum_ContainsAABox(&tr.viewDef.frustum, &box);
-    if (visible == ahead) return NULL;
+    *plot = (plot_t){ .box = box, .ground = signature, .visible = Frustum_ContainsAABox(&tr.viewDef.frustum, &box) };
+}
+
+/* Once a frame: each patch looked through all entities of the view for them. */
+static void R_FindFoundations(void) {
+    if (foliage.max_built < tr.viewDef.num_entities) {
+        SAFE_DELETE(foliage.built, ri.MemFree);
+        foliage.max_built = tr.viewDef.num_entities;
+        foliage.built = ri.MemAlloc((long)(foliage.max_built * sizeof(*foliage.built)));
+    }
+    foliage.num_built = 0;
+    FOR_LOOP(i, tr.viewDef.num_entities) {
+        renderEntity_t const *entity = tr.viewDef.entities + i;
+        if (!R_ShouldRenderUberSplat(entity)) continue;
+        foliage.built[foliage.num_built++] = (foundation_t){ { entity->origin.x, entity->origin.y }, entity->splatsize * FOUNDATION_SHARE };
+    }
+}
+
+/* The patch as it stands now, or NULL when it is out of view or every slot is wanted. `ahead`: it is wanted for the next
+ * frames, and may lie as far as its own length from the view. */
+static patch_t *R_FoliagePatch(war3map_t const *map, plot_t const *plot, uint32_t px, uint32_t py, bool ahead) {
+    box3_t const box = plot->box;
+    uint32_t signature = plot->ground, num_built = 0;
+    foundation_t built[PATCH_FOUNDATIONS];
+    patch_t *slot = NULL;
+    if (plot->visible == ahead) return NULL;
     if (ahead) {
         float const more = PATCH_CELLS * TILE_SIZE;
         box3_t const wide = { .min = { box.min.x - more, box.min.y - more, box.min.z }, .max = { box.max.x + more, box.max.y + more, box.max.z } };
         if (!Frustum_ContainsAABox(&tr.viewDef.frustum, &wide)) return NULL;
     }
-    FOR_LOOP(i, tr.viewDef.num_entities) {
-        renderEntity_t const *entity = tr.viewDef.entities + i;
-        if (!R_ShouldRenderUberSplat(entity) || num_built == PATCH_FOUNDATIONS) continue;
-        float const reach = entity->splatsize * FOUNDATION_SHARE;
-        if (entity->origin.x + reach < box.min.x || entity->origin.x - reach > box.max.x ||
-            entity->origin.y + reach < box.min.y || entity->origin.y - reach > box.max.y) continue;
-        built[num_built++] = (foundation_t){ { entity->origin.x, entity->origin.y }, reach };
-        signature = R_FoliageHash(R_FoliageHash(signature, (uint32_t)(int)entity->origin.x), (uint32_t)(int)entity->origin.y);
+    FOR_LOOP(i, foliage.num_built) {
+        foundation_t const *of = foliage.built + i;
+        if (num_built == PATCH_FOUNDATIONS) break;
+        if (of->at.x + of->reach < box.min.x || of->at.x - of->reach > box.max.x ||
+            of->at.y + of->reach < box.min.y || of->at.y - of->reach > box.max.y) continue;
+        built[num_built++] = *of;
+        signature = R_FoliageHash(R_FoliageHash(signature, (uint32_t)(int)of->at.x), (uint32_t)(int)of->at.y);
     }
     FOR_LOOP(i, PATCHES) {
         patch_t *patch = foliage.patches + i;
@@ -517,16 +541,20 @@ void R_DrawFoliage(void) {
     int const at_y = (int)floorf((tr.viewDef.target.y - map->center.y) / size);
     int const columns = (int)((map->width - 1 + PATCH_CELLS - 1) / PATCH_CELLS), rows = (int)((map->height - 1 + PATCH_CELLS - 1) / PATCH_CELLS);
     patch_t *drawn[PATCHES];
+    uint32_t const share = R_FoliageHash(2166136261u, (uint32_t)(R_FoliageShare() * 64.0f));
     uint32_t num_drawn = 0, num_ready = 0;
     foliage.starts = foliage.uploads = 0;
+    R_FindFoundations();
     for (int y = MIN(at_y + PATCH_REACH, rows - 1); y >= MAX(at_y - PATCH_REACH, 0); y--)
         for (int x = MAX(at_x - PATCH_REACH, 0); x <= MIN(at_x + PATCH_REACH, columns - 1); x++) {
-            patch_t *patch = R_FoliagePatch(map, (uint32_t)x, (uint32_t)y, false);
+            plot_t *plot = &foliage.plots[y - at_y + PATCH_REACH][x - at_x + PATCH_REACH];
+            R_SeePlot(map, (uint32_t)x, (uint32_t)y, share, plot);
+            patch_t *patch = R_FoliagePatch(map, plot, (uint32_t)x, (uint32_t)y, false);
             if (patch && num_drawn < PATCHES) drawn[num_drawn++] = patch;
         }
     for (int y = MAX(at_y - PATCH_REACH, 0); y <= MIN(at_y + PATCH_REACH, rows - 1) && foliage.pass > 1 && R_MayGrow(); y++)
         for (int x = MAX(at_x - PATCH_REACH, 0); x <= MIN(at_x + PATCH_REACH, columns - 1); x++)
-            R_FoliagePatch(map, (uint32_t)x, (uint32_t)y, true);
+            R_FoliagePatch(map, &foliage.plots[y - at_y + PATCH_REACH][x - at_x + PATCH_REACH], (uint32_t)x, (uint32_t)y, true);
     FOR_LOOP(i, num_drawn) {
         if (foliage.pass == 1 && drawn[i]->growth) R_FinishWork(&drawn[i]->growth->work), R_TakeGrowth(drawn[i]);
         if (drawn[i]->buffer) drawn[num_ready++] = drawn[i];

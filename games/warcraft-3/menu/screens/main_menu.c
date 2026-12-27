@@ -7,6 +7,7 @@
  * - Battle.net
  * - Local Area Network
  * - Options
+ * - Quenching Mod
  * - Credits
  * - Exit
  *
@@ -38,6 +39,7 @@ static uiDialogWar3_t main_dialog;
 static frameDef_t *edition_button;
 static frameDef_t *expansion_button;
 static frameDef_t *version_text;
+static frameDef_t *quenching_button;
 
 static bool MainMenu_LoadScreen(void) {
     return MainMenu_Load(&main_menu);
@@ -79,6 +81,31 @@ static void MainMenu_InitVersionText(void) {
     UI_SetSize(version_text, 0.2f, 0.02f);
     UI_SetPoint(version_text, FRAMEPOINT_BOTTOMRIGHT, main_menu.MainMenuFrame, FRAMEPOINT_BOTTOMRIGHT, -0.01f, -0.0007f);
     UI_SetText(version_text, "%s", mi.version);
+}
+
+/* The Quenching Mod's settings (docs/nx/quenching.md), at the lower edge where MainMenu.fdf has its debug button, whose
+ * frame this is: a button that needs no box behind it. It says what is on. A storage alone can hold the mod. */
+static void MainMenu_InitQuenching(void) {
+    frameDef_t *const art = UI_FindFrame("DebugButton");
+    bool const storage = mi.Cvar_String && atoi(mi.Cvar_String(WC3_SINGLE_STORAGE_CVAR, "0")) != 0;
+    cstring_t state = "Off";
+    if (!art || !storage || !(quenching_button = UI_CloneFrameTree(art, main_menu.ControlLayer ? main_menu.ControlLayer : main_menu.MainMenuFrame))) return;
+    if (atoi(mi.Cvar_String("r_quenching", "0")) && *mi.Cvar_String("fs_quenching_version", "")) {
+        int const look = atoi(mi.Cvar_String("r_quenching_look", "2"));
+        state = look == 1 ? "Versus" : look == 3 ? "RPG" : "Standard";
+    }
+    strlcpy(quenching_button->Name, "QuenchingButton", sizeof(quenching_button->Name));
+    quenching_button->Control.ShortcutKey[0] = '\0';
+    quenching_button->AnyPointsSet = false;
+    UI_SetHidden(quenching_button, false);
+    UI_SetSize(quenching_button, 0.24f, quenching_button->Height);
+    UI_SetPoint(quenching_button, FRAMEPOINT_BOTTOMLEFT, main_menu.MainMenuFrame, FRAMEPOINT_BOTTOMLEFT, 0.03f, 0.03f);
+    frameDef_t *const text = quenching_button->TextStorage[0] ? UI_FindChildFrame(quenching_button, quenching_button->TextStorage) : NULL;
+    if (text) UI_SetText(text, "Quenching Mod: %s", state);
+    UI_SetOnClick(quenching_button, "menu_quenching");
+    if (!main_menu.CreditsButton) return;
+    strlcpy(quenching_button->Control.TabFocusNext, main_menu.CreditsButton->Control.TabFocusNext, sizeof(quenching_button->Control.TabFocusNext));
+    strlcpy(main_menu.CreditsButton->Control.TabFocusNext, quenching_button->Name, sizeof(main_menu.CreditsButton->Control.TabFocusNext));
 }
 
 /* The 3.0 FDF has South Korea's age rating in the corner, which only Korean shows. */
@@ -154,6 +181,7 @@ static void MainMenu_InitFrames(void) {
         }
     }
     MainMenu_InitVersionText();
+    MainMenu_InitQuenching();
     MainMenu_InitQuitDialog();
 
     /* Realm select buttons */
@@ -168,6 +196,7 @@ static void MainMenu_Init(void) {
     edition_button = NULL;
     expansion_button = NULL;
     version_text = NULL;
+    quenching_button = NULL;
     MainMenu_InitFrames();
     MainMenu_ShowMainPanel();
 }
@@ -175,6 +204,12 @@ static void MainMenu_Init(void) {
 static void MainMenu_Shutdown(void) {
     if (expansion_button) UI_FreeFrameTree(expansion_button);
     if (version_text) UI_FreeFrameTree(version_text);
+    if (quenching_button) {
+        if (main_menu.CreditsButton) strlcpy(main_menu.CreditsButton->Control.TabFocusNext, quenching_button->Control.TabFocusNext,
+                                             sizeof(main_menu.CreditsButton->Control.TabFocusNext));
+        UI_FreeFrameTree(quenching_button);
+    }
+    quenching_button = NULL;
     expansion_button = NULL;
     version_text = NULL;
     edition_button = NULL;

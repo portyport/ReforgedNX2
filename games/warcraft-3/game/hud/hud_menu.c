@@ -10,11 +10,8 @@
 
 #define MENU_SAVE_LIST_TEXT 2048 // bytes; bounded transient list payload; used for serialized save rows
 #define MENU_SAVE_ENUM_TEXT 4096 // bytes; bounded double-NUL file list; used for save-directory enumeration
-#define HUD_OPTIONS_GROW 0.048f // FDF units; the Options dialog's height over retail's, one for the list and every page
-                                // so that its title and OK stay put. The fullest pages set it: Gameplay, whose copied
-                                // Automatically Save Replays row (a 0.024 checkbox) pushes two more down in OWW's larger
-                                // text (0.024 left Difficulty on OK at 1280x720, issue #1214), and Sound's four
-                                // checkboxes. The list's six buttons take 0.037 each and fit retail's own height
+#define HUD_OPTIONS_GROW 0.048f // FDF units; the narrow Options dialog's height over retail's, one for the cheats' sheets
+                                // and HDR Calibration, so that the title and the buttons stay put
 #define MENU_TIP_TEXT 1024 // bytes; one tip without its quotes; TipStrings.txt's longest 1.29.2 line is 450
 
 typedef enum {
@@ -327,7 +324,7 @@ void UI_LoadHudMenu(void) {
      * JASS RestartGame native and the game-result dialog. */
     MenuConfigureMainSaveLoad(NULL);
     MenuSetButton(hud.menu.OptionsButton, hud.options.EscMenuOptionsPanel != NULL,
-                  hud.options.EscMenuOptionsPanel ? MENU_OPTIONS_COMMAND : NULL);
+                  hud.options.EscMenuOptionsPanel ? MENU_OPTIONS_PAGE_COMMAND "gameplay" : NULL);
 
     UI_SetText(hud.menu.PauseButtonText, HudMenuString("KEY_RESUME_GAME", "Resume Game"));
     UI_SetText(hud.menu.ReturnButtonText, HudMenuString("KEY_RETURN_TO_GAME", "Return to Game"));
@@ -523,6 +520,7 @@ static bool MenuWriteSavePanel(edict_t *ent, menuSavePanel_t panel) {
     return true;
 }
 
+/* The pages with tabs have a dialog that fills the screen's height, so it stands in the middle. */
 static void MenuSelectOptionsPanel(menuOptionsPanel_t panel, uint32_t sheet) {
     UI_SetHidden(hud.menu.EscMenuMainPanel, false);
     UI_SetHidden(hud.menu.EscMenuBackdrop, false);
@@ -535,6 +533,13 @@ static void MenuSelectOptionsPanel(menuOptionsPanel_t panel, uint32_t sheet) {
     UI_SetHidden(hud.options.EscMenuOptionsPanel, false);
     UI_SetGameMenuOptionsSheet(&hud.options, panel, sheet); /* the client shows each control's cvar (cl_window.c) */
 
+    if (UI_GameMenuOptionsWide(panel)) {
+        UI_SetSize(hud.menu.EscMenuMainPanel, ESC_WIDTH, ESC_HEIGHT);
+        UI_SetSize(hud.menu.EscMenuBackdrop, ESC_WIDTH, ESC_HEIGHT);
+        UI_CenterFrame(hud.menu.EscMenuMainPanel);
+        UI_CenterFrame(hud.menu.EscMenuBackdrop);
+        return;
+    }
     {
         float width = hud.options.OptionsPanel && hud.options.OptionsPanel->Width > 0.0f
             ? hud.options.OptionsPanel->Width
@@ -552,10 +557,8 @@ static void MenuWriteOptions(edict_t *ent, menuOptionsPanel_t panel, uint32_t sh
     if (!ent || !ent->client || !ent->client->connected || !hud.options.EscMenuOptionsPanel) return;
     UI_SetCurrentClient(ent->client);
     MenuSelectOptionsPanel(panel, sheet);
-    /* A page runs its Cancel, the list Previous Menu: 1.29.2 went from each page to the list and from there to the main
-     * panel (probe ht4 and input-menu-options.txt). */
-    MenuSetBack(ent, panel == MENU_OPTIONS_CHEATS ? NULL /* back to the game, which it was opened from */
-        : panel == MENU_OPTIONS_CATEGORIES ? hud.options.OptionsPreviousButton : hud.options.OptionsCancelButton);
+    /* A page runs its Cancel; the cheats lead back to the game, which they were opened from. */
+    MenuSetBack(ent, panel == MENU_OPTIONS_CHEATS ? NULL : hud.options.OptionsCancelButton);
     if (panel == MENU_OPTIONS_CHEATS) UI_ShowCheatStates(&hud.options, ent->client);
     UI_ShowGameMenuCustomKeys(&hud.options, ent->client);
     UI_ShowGameMenuDifficulty(&hud.options);
@@ -663,12 +666,12 @@ void UI_ShowGameMenuOptionsGameplay(edict_t *ent) {
     MenuWriteOptions(ent, MENU_OPTIONS_GAMEPLAY, 0);
 }
 
-/* The Options dialog's commands (player/g_commands.c): "wc3_menu_options" shows the list, "wc3_menu_options_<page>" the
- * page of options_pages[] with that command, and "wc3_menu_options_video hdr" the one the Video page's Calibrate opens. */
+/* The Options dialog's commands (player/g_commands.c): "wc3_menu_options" shows Gameplay, "wc3_menu_options_<page>"
+ * the page of options_pages[] with that command, and "wc3_menu_options_video hdr" the one the Video page's Calibrate opens. */
 void UI_GameMenuOptionsCommand(edict_t *ent, uint32_t argc, cstring_t argv[]) {
     size_t const skip = sizeof(MENU_OPTIONS_COMMAND "_") - 1;
     cstring_t const page = strlen(argv[0]) > skip ? argv[0] + skip : "";
-    menuOptionsPanel_t panel = MENU_OPTIONS_CATEGORIES;
+    menuOptionsPanel_t panel = MENU_OPTIONS_GAMEPLAY;
     FOR_LOOP(i, OPTP_COUNT) if (!strcmp(page, options_pages[i].command)) panel = MENU_OPTIONS_GAMEPLAY + i;
     if (panel == MENU_OPTIONS_VIDEO && argc == 2 && !strcmp(argv[1], "hdr")) panel = MENU_OPTIONS_HDR;
     MenuWriteOptions(ent, panel, argc == 3 && !strcmp(argv[1], "sheet") ? (uint32_t)MAX(atoi(argv[2]) - 1, 0) : 0);
@@ -701,19 +704,5 @@ TEST(wc3_menu, save_names_with_spaces_are_valid) {
     T_ASSERT(UI_FileNameSafe("Night Elf 04 custom save"));
     T_ASSERT(UI_FileNameSafe("NightElf04_2026-09-20_21-30-30"));
     T_ASSERT(!UI_FileNameSafe("../outside"));
-}
-
-TEST(wc3_menu, options_page_switcher_reveals_gameplay_panel_only_for_gameplay) {
-    FRAMEDEF opts = {0}, bottom = {0}, gameplay = {0}, video = {0}, sound = {0}, network = {0};
-    EscMenuOptionsPanel_t panel = {
-        .OptionsPanel = &opts, .BottomButtonPanel = &bottom, .GameplayPanel = &gameplay,
-        .VideoPanel = &video, .SoundPanel = &sound, .NetworkPanel = &network,
-    };
-    UI_SetGameMenuOptionsPage(&panel, MENU_OPTIONS_GAMEPLAY);
-    T_ASSERT(opts.hidden && !bottom.hidden && !gameplay.hidden && video.hidden && sound.hidden && network.hidden);
-    UI_SetGameMenuOptionsPage(&panel, MENU_OPTIONS_VIDEO);
-    T_ASSERT(opts.hidden && !bottom.hidden && gameplay.hidden && !video.hidden && sound.hidden && network.hidden);
-    UI_SetGameMenuOptionsPage(&panel, MENU_OPTIONS_CATEGORIES);
-    T_ASSERT(!opts.hidden && bottom.hidden && gameplay.hidden && video.hidden && sound.hidden && network.hidden);
 }
 #endif

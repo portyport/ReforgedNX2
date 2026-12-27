@@ -40,6 +40,7 @@ static inline uint32_t R_PostPlan(postSettings_t set, size2_t size, size2_t nati
 }
 
 int R_ViewPercent(void); /* r_main.c: the render scale of this frame */
+int R_ViewShown(void);
 bool R_PostWanted(void);
 bool R_AmbientOcclusionWanted(void);
 void R_DrawAmbientOcclusion(GLuint depth, size2_t size);

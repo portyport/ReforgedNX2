@@ -87,6 +87,7 @@ void R_FinishWork(rWork_t *work); /* waits for it, or does it here if no worker 
 bool R_QueueModelLoad(cstring_t filename, bool optional, void (*on_done)(model_t *model, void *ud), void *ud);
 bool R_QueueTextureLoad(cstring_t filename, void (*on_done)(texture_t *texture, void *ud), void *ud);
 uint32_t R_PollAsyncLoads(double budget_ms);
+uint32_t R_AsyncGeneration(void); /* a load whose generation is over never calls back; 0 before the first load */
 void R_FlushAsyncLoads(void);
 void R_CancelAsyncLoads(void);
 void R_ShutdownAsync(void);

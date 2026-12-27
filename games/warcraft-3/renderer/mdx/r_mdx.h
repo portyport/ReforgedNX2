@@ -813,6 +813,10 @@ float *MDLX_EmitterAccum(void const *emitter, renderEntity_t const *entity, floa
 void MDLX_ForgetEmitterAccumulators(void const *emitter);
 void MDLX_ResetEmitterAccumulators(void);
 void MDLX_ResetSquirtCache(void);
+/* A model that another one brings, by its path; read by a worker, NULL while `waits` (r_game.c). */
+model_t *R_W3PartModel(cstring_t path, bool *waits);
+void R_W3ForgetPartModels(void);
+
 /* PREM (ParticleEmitter1) model particles, r_mdx_prem.c: emitted from the solid pass beside PRE2, drawn with the
  * world's event children, cleared with them at map changes. */
 void MDLX_EmitModelParticles(renderEntity_t const *entity, mdxModel_t const *model, mat4_t const *model_matrix);
@@ -863,7 +867,7 @@ typedef struct {
     texture_t const *normal, *orm, *emissive, *team;
     vec4_t rim; /* colour and strength of the layer's rim light, */
     float rim_team, gain; /* the team colour's share of it; the glow's brightness */
-    bool glossy;
+    bool glossy, unit; /* unit: BZ_HD_UNIT */
 } mdxHdLayer_t;
 typedef struct {
     mdxModel_t const *model;
@@ -871,6 +875,7 @@ typedef struct {
     uint32_t frame, team;
     texture_t const *skin;
     uint32_t skin_slot;
+    bool unit;
 } mdxHdSource_t;
 /* `color` is the layer's colour texture as MDLX_GetTexture found it; a skin's Reforged picture takes its place. */
 void MDLX_HdLayer(mdxHdSource_t const *from, texture_t const **color, mdxHdLayer_t *out);

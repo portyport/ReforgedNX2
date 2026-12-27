@@ -101,6 +101,7 @@ rect_t R_MinimapWorld(void);
 vec4_t R_FogBoundary(void);
 
 model_t *R_LoadModel(cstring_t modelFilename);
+void R_PrepareModelParts(model_t const *model);
 void R_ReleaseModel(model_t *model);
 void R_UpdateEntityPresentation(renderEntity_t const *entity);
 void R_RenderModel(renderEntity_t const *entity);

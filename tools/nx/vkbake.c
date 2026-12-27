@@ -256,6 +256,10 @@ int main(int argc, char **argv) {
     /* New programs go here, at the end: a stage's number is in the list of known pipelines. */
     Bake(&sd_default, R_CasterDefines(false, false), sizeof(defaultState_t));
     FOR_LOOP(i, 4) Bake(&sd_model, R_CasterDefines(i & 1, i & 2), sizeof(modelState_t));
+    for (int look = 1; look < QUENCHING_LOOKS; look++) {
+        Bake(&sd_ground_hd, R_HdShaderDefines(false, look), sizeof(defaultState_t));
+        FOR_LOOP(i, 2) Bake(&sd_model_hd, R_HdShaderDefines(i, look), sizeof(modelState_t));
+    }
 
     fprintf(out, "vkStage_t const vkr_stages[] = {\n%s};\nuint32_t const vkr_num_stages = %u;\n", table, num_stages);
     if (fclose(out) || rename(part, argv[3])) Fail(argv[3]);

@@ -252,9 +252,13 @@ static void G_TimerExpire(gtimer_t *timer) {
             .func = timer->handler, .timer = timer,
             .timer_generation = timer->generation, .timer_pending = true)));
     jass_settimercontext(timer);
-    FOR_EACH_EVENT(event)
-        if (event->type == EVENT_GAME_TIMER_EXPIRED && event->timer == timer)
+    /* Up to the last registration, read again each time as a trigger may add one: a timer that runs every 0.03 s walked
+     * all MAX_EVENTS slots for each expiry. */
+    for (uint32_t i = 0; i < G_EventRegistryHighWater(); i++) {
+        event_t const *event = &level.events.handlers[i];
+        if (event->inuse && event->type == EVENT_GAME_TIMER_EXPIRED && event->timer == timer)
             jass_calltriggerwithtimer(level.vm, event->trigger, timer);
+    }
     jass_settimercontext(NULL);
 }
 

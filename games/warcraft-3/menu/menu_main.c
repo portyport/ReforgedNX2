@@ -162,12 +162,14 @@ static const menucommand_t menu_commands[] = {
     { "menu_realm_select", UI_MenuRealmSelect_f },
     { "menu_options_gameplay", M_ShowOptionsMenu },
     { "menu_options_interface", M_ShowOptionsMenu },
+    { "menu_options_controller", M_ShowOptionsMenu },
     { "menu_options_multiplayer", M_ShowOptionsMenu },
     { "menu_options_video", M_ShowOptionsMenu },
     { "menu_options_quality", M_ShowOptionsMenu },
     { "menu_options_sound", M_ShowOptionsMenu },
+    { "menu_options_quenching", M_ShowOptionsMenu },
     { "menu_options_hotkeys", M_ShowOptionsMenu },
-    { "menu_options_sheet", OptionsMenu_NextSheet },
+    { "menu_quenching", M_ShowOptionsMenu },
     { "menu_hotkeys", OptionsMenu_Hotkeys },
     { "menu_options_apply", UI_MenuOptionsApply_f },
     { "menu_options_cancel", UI_MenuOptionsCancel_f },
@@ -641,6 +643,8 @@ float UI_ScreenFrameOffset(frameDef_t const *frame) {
     return UI_GlueSideOffset(UI_GLUE_RIGHT);
 }
 
+vec2_t UI_PointerPlace(void) { return ui_state.mouse_fdf; }
+
 void M_Refresh(uint32_t time) {
     if (!ui_state.active) {
         return;
@@ -707,7 +711,8 @@ static bool M_GamepadNavigate(int direction, int x, int y, int *out_x, int *out_
     rect_t scene = UI_GetSceneRect();
     vec2_t destination;
     if (!out_x || !out_y || window.width <= 0 || window.height <= 0 || scene.w <= 0.0f || scene.h <= 0.0f ||
-        !UI_GamepadNavigate(direction, UI_PixelToFdf(x, y), &destination)) return false;
+        !(direction == MENU_PAD_POPUP_CLOSED ? UI_GamepadPopupClosed(UI_PixelToFdf(x, y), &destination)
+                                             : UI_GamepadNavigate(direction, UI_PixelToFdf(x, y), &destination))) return false;
     *out_x = (int)((destination.x - scene.x) * window.width / scene.w);
     *out_y = (int)((destination.y - scene.y) * window.height / scene.h);
     return true;

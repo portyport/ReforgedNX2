@@ -823,19 +823,15 @@ frameDef_t *UI_FindFrameNear(frameDef_t const *anchor, cstring_t name) {
     if (child) {
         return child;
     }
-    uint32_t const anchor_index = (uint32_t)(anchor - frames);
-    uint32_t best_distance = MAX_UI_CLASSES;
-    frameDef_t *best = NULL;
-    FOR_LOOP(i, MAX_UI_CLASSES) {
-        if (!strcmp(frames[i].Name, name)) {
-            uint32_t const distance = i > anchor_index ? i - anchor_index : anchor_index - i;
-            if (!best || distance < best_distance) {
-                best = frames + i;
-                best_distance = distance;
-            }
-        }
+    /* The nearest slot of that name, the lower of two as near. An FDF authors a control's parts beside it, so looking
+     * outwards ends after a few of the 4096 slots, which lie over 4 KB apart; a sent console looks up dozens of parts. */
+    int const at = (int)(anchor - frames);
+    FOR_LOOP(d, MAX_UI_CLASSES) {
+        int const low = at - (int)d, high = at + (int)d;
+        if (low >= 0 && !strcmp(frames[low].Name, name)) return frames + low;
+        if (high < MAX_UI_CLASSES && !strcmp(frames[high].Name, name)) return frames + high;
     }
-    return best;
+    return NULL;
 }
 
 /* ---- Frame initialization ------------------------------------------------- */
@@ -1599,17 +1595,23 @@ typedef struct stringListItem_s {
     string_t value;
 } stringListItem_t;
 
-stringListItem_t *strings = NULL;
+#define UI_STRING_BUCKETS 1024 // lists; about one entry in each: GlobalStrings.fdf and the other catalogs hold over a thousand
+static stringListItem_t *ui_strings[UI_STRING_BUCKETS]; /* by UI_StringBucket of the name, the last one read first */
+
+static stringListItem_t **UI_StringBucket(cstring_t name) {
+    uint32_t hash = 5381;
+    while (*name) hash = hash * 33 + (uint8_t)*name++;
+    return &ui_strings[hash % UI_STRING_BUCKETS];
+}
 
 static void UI_ClearStringList(void) {
-    stringListItem_t *it = strings;
-    while (it) {
-        stringListItem_t *next = it->next;
-        if (it->value) UI_FdfFree(it->value);
-        UI_FdfFree(it);
-        it = next;
+    FOR_LOOP(i, UI_STRING_BUCKETS) {
+        FOR_EACH_LIST(stringListItem_t, it, ui_strings[i]) {
+            if (it->value) UI_FdfFree(it->value);
+            UI_FdfFree(it);
+        }
+        ui_strings[i] = NULL;
     }
-    strings = NULL;
 }
 
 /* The FDF tokenizer (eat_quotes) hands over the text inside the quotes; keep it exactly. Blizzard.j joins
@@ -1631,7 +1633,8 @@ static void UI_AddStringListItem(cstring_t name, cstring_t token) {
         return;
     }
     memcpy(item->value, token, length + 1);
-    ADD_TO_LIST(item, strings);
+    stringListItem_t **const bucket = UI_StringBucket(item->name);
+    ADD_TO_LIST(item, *bucket);
 }
 
 FDF_MAKE_ENUMPARSER(AlphaMode, FDF_ParseAlphaMode);
@@ -2318,7 +2321,7 @@ cstring_t UI_GetString(cstring_t textID) {
     cstring_t value = ui_string_override ? ui_string_override(textID) : NULL;
 
     if (value) return value;
-    FOR_EACH_LIST(stringListItem_t, it, strings) {
+    FOR_EACH_LIST(stringListItem_t, it, *UI_StringBucket(textID)) {
         if (!strcmp(textID, it->name)) {
             return it->value;
         }

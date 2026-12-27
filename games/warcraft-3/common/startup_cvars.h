@@ -15,6 +15,10 @@ static inline void Game_InitCvars(void) {
               "cheat: add 5000 gold and 5000 lumber to each human player's map-authored starting resources");
     Cvar_GetD("sv_hostname", "OpenWarcraft3", CVAR_ARCHIVE, "server name shown in lobby browser");
     Cvar_GetD("r_graphics", "0", CVAR_ARCHIVE | CVAR_UI, "3.0's art: 0=Classic, 1=Reforged, 2=Definitive Edition");
+    Cvar_GetD("r_quenching", "0", CVAR_ARCHIVE | CVAR_UI, "1 plays with the Quenching Mod, if its folder is there (next map)");
+    Cvar_GetD("r_quenching_look", "2", CVAR_ARCHIVE | CVAR_UI, "the Quenching Mod's look: 1=Versus, 2=Standard, 3=RPG (next map)");
+    Cvar_GetD("r_quenching_light", "0", CVAR_ARCHIVE | CVAR_UI, "1 takes the Quenching Mod's trees of 2018, of about a third of the triangles (next map)");
+    Cvar_GetD("fs_quenching_path", "", 0, "folder tools/quenching/setup.py made; empty: quenching in fs_homepath");
     Cvar_GetD("r_foliage", "2", CVAR_ARCHIVE | CVAR_UI, "plants on the ground in the Reforged graphics: 0=off, 1=low, 2=medium, 3=high");
     Cvar_GetD("r_texture_quality", "2", CVAR_ARCHIVE | CVAR_UI, "3.0's textures (next map): 0=low, 1=medium, 2=high");
     Cvar_GetD("wc3_camera_default_distance", "1650", CVAR_ARCHIVE | CVAR_UI, "how far the game camera stands off");

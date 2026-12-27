@@ -872,9 +872,19 @@ void Cvar_Init(void) {
     Cvar_InitOptions();
 }
 
+#ifdef __SWITCH__
+#define VIEW_LINES "1080" /* what the graphics chip can draw; a television of more lines gets them from the upscale */
+#else
+#define VIEW_LINES "0"
+#endif
+
 /* The Options screens' Sound and Gameplay settings: archived, and offered to a game's in-game Options dialog (CVAR_UI),
  * which edits them through server-authored cvar controls (docs/gameplay-and-sound-options.md). */
 static void Cvar_InitOptions(void) {
+    Cvar_GetD("r_view_lines",     VIEW_LINES,          CVAR_ARCHIVE,
+              "lines of the 3D view at r_render_scale 100 where the picture has more, upscaled to it; 0=as many as the picture");
+    Cvar_GetD("vid_tv_lines",     "1080",              CVAR_ARCHIVE | CVAR_UI,
+              "lines of the picture a docked Switch 2 shows: 1080, 1440 or 2160, and no more than the television's");
     Cvar_GetD("s_volume",        "1",                 CVAR_ARCHIVE | CVAR_UI, "game sound effects volume: 0.0..1.0");
     Cvar_GetD("s_responses",      "1",                 CVAR_ARCHIVE | CVAR_UI, "play unit responses (spoken replies)");
     Cvar_GetD("s_mastervolume",   "1",                 CVAR_ARCHIVE | CVAR_UI, "volume of everything heard: 0.0..1.0");

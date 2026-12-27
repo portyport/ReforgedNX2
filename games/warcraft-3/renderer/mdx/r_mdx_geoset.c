@@ -375,6 +375,7 @@ typedef struct mdxGeosetDraw_s {
     texture_t const *skin; /* of the replaceable texture slot `skin_slot`, or NULL */
     uint16_t effect_flags; /* the entity's EFX_* */
     uint32_t skin_slot, team, frame;
+    bool unit;
     vec4_t tint;
     bool unshaded, additive, coarse; /* coarse: MDLX_DrawsCoarse */
 } mdxGeosetDraw_t;
@@ -409,7 +410,7 @@ static void MDLX_RenderGeoset(mdxGeosetDraw_t const *geo) {
             .uv = MDLX_LayerUVMatrix(model, layer, geo->frame),
         };
         MDLX_HdLayer(&(mdxHdSource_t){ .model = model, .layer = layer, .frame = geo->frame, .team = geo->team, .skin = geo->skin,
-                                       .skin_slot = geo->skin_slot }, &draw.texture, &draw.hd);
+                                       .skin_slot = geo->skin_slot, .unit = geo->unit }, &draw.texture, &draw.hd);
         /* Fix (#959, #3162): only the alpha takes the layer's, and the blend weighs the colour by it. 1.29.2 so leaves
          * None and the modulating modes as they are at any layer alpha; we faded their colour. */
         draw.color.w *= alpha;
@@ -477,7 +478,7 @@ texture_t const *MDLX_EntitySkin(renderEntity_t const *entity, mdxModel_t const 
 static void MDLX_RenderGeosets(renderEntity_t const *entity, mdxModel_t const *model) {
     color32_t const color = (entity->tint_valid || entity->tint.a) ? entity->tint : COLOR32_WHITE;
     mdxGeosetDraw_t draw = {
-        .model = model, .team = TEAM_INDEX(entity->team), .frame = entity->frame,
+        .model = model, .team = TEAM_INDEX(entity->team), .frame = entity->frame, .unit = entity->flags & RF_UNIT,
         .tint = { BYTE2FLOAT(color.r), BYTE2FLOAT(color.g), BYTE2FLOAT(color.b), BYTE2FLOAT(color.a) },
         .unshaded = (entity->flags & RF_NO_LIGHTING) != 0, .effect_flags = entity->effect_flags,
         /* The shadow pass keeps its depth-only draw: 1.29.2 still shadows an additive unit. */

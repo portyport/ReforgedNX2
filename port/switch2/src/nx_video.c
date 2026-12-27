@@ -11,6 +11,7 @@ struct SDL_Cursor { int unused; };
 static SDL_Window window = { NX_SCREEN_W, NX_SCREEN_H, 0 };
 static bool window_made, cursor_shown = true, text_active, text_asked;
 static SDL_Cursor cursor_default, *cursor = &cursor_default;
+static int screen_w = NX_SCREEN_W, screen_h = NX_SCREEN_H; /* of the picture the system shows now */
 static int const modes[][2] = { { 1920, 1080 }, { 1600, 900 }, { 1366, 768 }, { 1280, 720 }, { 1024, 768 }, { 800, 600 }, { 640, 480 } };
 #define NUM_MODES ((int)SDL_arraysize(modes))
 
@@ -48,7 +49,7 @@ void SDL_SetWindowSize(SDL_Window *win, int w, int h) {
 }
 int SDL_SetWindowFullscreen(SDL_Window *win, Uint32 flags) {
     win->flags = (win->flags & ~SDL_WINDOW_FULLSCREEN_DESKTOP) | flags;
-    if (flags == SDL_WINDOW_FULLSCREEN_DESKTOP) SDL_SetWindowSize(win, NX_SCREEN_W, NX_SCREEN_H);
+    if (flags == SDL_WINDOW_FULLSCREEN_DESKTOP) SDL_SetWindowSize(win, screen_w, screen_h);
     return 0;
 }
 int SDL_SetWindowDisplayMode(SDL_Window *win, SDL_DisplayMode const *mode) { (void)win, (void)mode; return 0; }
@@ -67,9 +68,31 @@ SDL_DisplayMode *SDL_GetClosestDisplayMode(int display, SDL_DisplayMode const *w
         if (modes[i][0] >= want->w && modes[i][1] >= want->h) return SDL_GetDisplayMode(display, i, closest) ? NULL : closest;
     return NULL;
 }
-int SDL_GetDisplayBounds(int display, SDL_Rect *area) { (void)display; *area = (SDL_Rect){ 0, 0, NX_SCREEN_W, NX_SCREEN_H }; return 0; }
+int SDL_GetDisplayBounds(int display, SDL_Rect *area) { (void)display; *area = (SDL_Rect){ 0, 0, screen_w, screen_h }; return 0; }
 int SDL_GetDisplayUsableBounds(int display, SDL_Rect *area) { return SDL_GetDisplayBounds(display, area); }
 char const *SDL_GetCurrentVideoDriver(void) { return "switch2"; }
+
+/* A docked console's picture has `lines` lines, but no more than its television; its own screen has 1080. The window
+ * follows when the console is docked or undocked, and the swapchain with it: the system calls the old one unfit. */
+void NX_ScreenLines(int lines) {
+    static int asked = NX_SCREEN_H;
+    NWindow *const native = nwindowGetDefault();
+    s32 tv_w = 0, tv_h = 0;
+    u32 w = 0, h = 0;
+    if (!native || !nwindowIsValid(native)) return;
+    if (lines != 1440 && lines != 2160) lines = NX_SCREEN_H;
+    if (lines > NX_SCREEN_H && appletGetOperationMode() == AppletOperationMode_Console &&
+        R_SUCCEEDED(appletGetDefaultDisplayResolution(&tv_w, &tv_h)) && tv_h > 0 && lines > tv_h) lines = SDL_max(tv_h, NX_SCREEN_H);
+    if (lines != asked) {
+        Result const result = nwindowSetModeDimensions(native, NX_SCREEN_W, NX_SCREEN_H, (u32)lines * 16 / 9, (u32)lines);
+        fprintf(stderr, "[nx] a picture of %d lines asked for when docked, the television has %dx%d: %#x\n", lines, tv_w, tv_h, result);
+        asked = lines;
+    }
+    if (R_FAILED(nwindowGetDimensions(native, &w, &h)) || !w || !h || ((int)w == screen_w && (int)h == screen_h)) return;
+    fprintf(stderr, "[nx] the picture is %ux%u now\n", w, h);
+    screen_w = (int)w, screen_h = (int)h;
+    if (window.flags & SDL_WINDOW_FULLSCREEN_DESKTOP) SDL_SetWindowSize(&window, screen_w, screen_h);
+}
 
 /* Asks for a screen of 120 pictures a second, or 60, and answers how many it shows now (0: not known). The system
  * decides: the console's own screen can, most televisions cannot. Above 60 a picture is shown when it is done where the

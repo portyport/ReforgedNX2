@@ -216,6 +216,7 @@ SDL_bool VKR_ExtensionSupported(char const *name);
 #define SDL_GL_SetAttribute(name, value) ((void)(name), (void)(value))
 #define SDL_GL_GetAttribute(name, value) ((void)(name), *(value) = 0)
 #define SDL_GL_GetProcAddress(name) ((void)(name), (void *)NULL)
+void VKR_TextureGrows(void); /* vk_texture.c */
 #undef SDL_WINDOW_OPENGL
 #define SDL_WINDOW_OPENGL SDL_WINDOW_VULKAN
 

@@ -858,7 +858,7 @@ static void R_LoadModelShader(modelProg_t *out, bool instancing) {
     out->state.normalMap = HD_UNIT_NORMAL, out->state.ormMap = HD_UNIT_ORM, out->state.emissiveMap = HD_UNIT_EMISSIVE;
     out->state.teamColor = HD_UNIT_TEAM, out->state.environment = HD_UNIT_ENVIRONMENT;
     out->state.environmentNight = HD_UNIT_ENVIRONMENT_NIGHT;
-    out->state.pointShadows = HD_UNIT_POINT_SHADOWS;
+    out->state.pointShadows = HD_UNIT_POINT_SHADOWS, out->state.cloudMap = HD_UNIT_CLOUDS;
     out->state.around = HD_UNIT_AROUND, out->state.aroundNight = HD_UNIT_AROUND_NIGHT;
 }
 

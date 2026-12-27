@@ -874,7 +874,8 @@ static bool update_may_have_ability(edict_t const *ent, uint32_t code) {
         memcpy(&alias, token, sizeof(alias));
         if (G_AbilityCode(alias) == code) return true;
     }
-    if (G_InventoryCanUseItems((edict_t *)ent)) {
+    /* No inventory holds no item: told before G_InventoryCanUseItems reads the unit's ability list again. */
+    if (ent->inventory && G_InventoryCanUseItems((edict_t *)ent)) {
         FOR_LOOP(slot, G_EffectSlots(ent)) {
             edict_t *item = G_InventoryItem((edict_t *)ent, slot);
             cstring_t abilities = item ? G_ItemAbilityList(item) : NULL;
@@ -922,7 +923,7 @@ void S_RunAbilityUpdates(edict_t *ent) {
             if (!shadow_needed) continue;
         } else if (proc == CAbilityRavenForm && (!ent || !G_GetRaven(ent))) {
             continue; /* rise animation and height only exist with raven state */
-        } else if (proc == CAbilityEnsnare && (!ent || !G_GetEnsnare(ent))) {
+        } else if ((proc == CAbilityEnsnare || proc == CAbilityWeb) && (!ent || !G_GetEnsnare(ent))) {
             continue; /* landing/rising height only exists with ensnare state */
         } else if (proc == CAbilityBlightGrowth && (!ent || !G_GetBlightGrowth(ent))) {
             continue; /* Abli initializes its state on A_UNIT_INIT/A_ENABLE */
@@ -1426,11 +1427,14 @@ bool S_UnitProjectileHit(edict_t *projectile) {
     return false;
 }
 
+/* Asked for most units each frame: two letters turn down nearly every one of the hundreds of rows without a call. */
 ability_t const *FindAbilityByClassname(cstring_t classname) {
+    char const first = classname[0], second = first ? classname[1] : '\0';
     FOR_LOOP(i, game.num_abilities) {
-        if (!abilitylist[i].classname)
+        cstring_t const name = abilitylist[i].classname;
+        if (!name || name[0] != first || (first && name[1] != second))
             continue;
-        if (!strcmp(abilitylist[i].classname, classname))
+        if (!strcmp(name, classname))
             return abilitylist + i;
     }
     return NULL;

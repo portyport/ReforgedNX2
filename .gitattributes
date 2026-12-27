@@ -7,3 +7,7 @@ CHANGELOG.md merge=union
 # A table where each pull request adds its own row: a local `git merge origin/dev` (the conflict sweep
 # included) keeps both sides' rows. GitHub still reports such a pull request as conflicting until that merge is pushed.
 docs/reading-map.md merge=union
+
+# The Quenching Mod: binary, and never to be changed on the way in or out.
+mods/quenching/data.* binary
+mods/quenching/files.txt text eol=lf

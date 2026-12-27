@@ -83,7 +83,12 @@ const shader_desc_t sd_ground_hd = {
         BZ_FOW_TERRAIN_GLSL
         "const int HD_HAS_NORMAL = " R_GLSL_INT(BZ_HD_HAS_NORMAL) ";\n"
         "const int HD_HAS_ORM = " R_GLSL_INT(BZ_HD_HAS_ORM) ";\n"
+        "#ifdef HD_LOOK\n"
+        "const float HD_GROUND_RELIEF = HD_LOOK == HD_RPG ? 1.5 : 1.0;\n"
+        "#else\n"
+        "const float HD_GROUND_RELIEF = 1.0;\n"
         "const float HD_GROUND_GAIN = 1.4;\n" /* measured, the one constant of the light no file has: the same on every map */
+        "#endif\n"
         BZ_HD_WATER_GLSL
         "vec4 frag() {\n"
         "  if (u_surface == SURFACE_WATER) return water_frag();\n"
@@ -96,13 +101,26 @@ const shader_desc_t sd_ground_hd = {
         "  if ((u_material & HD_HAS_NORMAL) != 0) {\n"
         "    float turn = ux.x * uy.y - uy.x * ux.y;\n" /* negative where the picture lies mirrored */
         "    vec3 t = (dx * uy.y - dy * ux.y) * sign(turn), down = (dy * ux.x - dx * uy.x) * sign(turn);\n"
-        "    n = hd_normal(n, vec4(t, dot(cross(n, t), down) > 0.0 ? -1.0 : 1.0), texture(u_normalMap, v_texcoord, u_texelBias).rg, 1.0);\n"
+        "    n = hd_normal(n, vec4(t, dot(cross(n, t), down) > 0.0 ? -1.0 : 1.0), texture(u_normalMap, v_texcoord, u_texelBias).rg, HD_GROUND_RELIEF);\n"
         "  }\n"
+        "#ifdef HD_LOOK\n"
+        "  hd_look_ground(orm);\n"
+        "#endif\n"
         "  if ((u_material & " R_GLSL_INT(BZ_HD_LAID) ") != 0 && col.a <= 0.0) return vec4(0.0);\n"
         "  float visible = u_shadowMode == SHADOW_RECEIVE ? shadow_visibility(u_shadowmap, v_shadow) : 1.0;\n"
-        "  vec3 lit = hd_shade(hd_linear(col.rgb) * HD_GROUND_GAIN, orm, n, view, v_worldPos, visible,\n"
+        "#ifdef HD_LOOK\n"
+        "  vec3 land = hd_linear(col.rgb);\n"
+        "  land *= u_groundGain.x / (1.0 + land * (u_groundGain.x - 1.0));\n" /* dark ground gains it all, white none */
+        "#else\n"
+        "  vec3 land = hd_linear(col.rgb) * HD_GROUND_GAIN;\n"
+        "#endif\n"
+        "  vec3 lit = hd_shade(land, orm, n, view, v_worldPos, visible,\n"
         "                      (u_material & HD_HAS_ORM) != 0, HD_GROUND_SHARE);\n"
+        "#ifdef HD_LOOK\n"
+        "  col.rgb = hd_display(hd_look_finish(hd_grade(lit), v_worldPos.xy));\n"
+        "#else\n"
         "  col.rgb = hd_display(hd_grade(lit));\n"
+        "#endif\n"
         "  if (u_shadowMode == SHADOW_BAKED) col.rgb = mix(col.rgb, u_shadeColor.rgb, u_shadeColor.a * ground_shade());\n"
         "#ifdef USE_FOGOFWAR\n"
         "  col.rgb = apply_fow_terrain(col.rgb, texture(u_fogOfWar, v_texcoord2).r, fow_boundary());\n"
@@ -113,23 +131,24 @@ const shader_desc_t sd_ground_hd = {
 };
 #undef SHADER_TYPE
 
-static shaderProg_t ground_hd;
+static shaderProg_t ground_hd[QUENCHING_LOOKS];
 
 /* Without a light it is the shadow map's cliff pass or a view that has none: the classic program's. */
 shaderProg_t *R_HdGroundShader(defaultState_t const *state) {
     if (state->scene.mode != LIGHTING_HD || !state->lightCount || state->shadowMode == BZ_SHADOW_CAST) return NULL;
-    if (!ground_hd.progid) {
+    shaderProg_t *hd = &ground_hd[state->scene.look];
+    if (!hd->progid) {
         static defaultState_t units; /* too large for the stack; the units the loader hands out are not these */
         defaultState_t *own = &tr.shader_default.state;
-        R_LoadShaderState(&(shaderLoad_t){ .desc = &sd_ground_hd, .defines = R_ShaderDefines(false), .prog = &ground_hd,
+        R_LoadShaderState(&(shaderLoad_t){ .desc = &sd_ground_hd, .defines = R_HdShaderDefines(false, state->scene.look), .prog = hd,
                                            .state = &units, .state_size = sizeof(units) });
         own->texture = units.texture, own->shadowmap = units.shadowmap, own->fogOfWar = units.fogOfWar;
         own->normalMap = HD_UNIT_NORMAL, own->ormMap = HD_UNIT_ORM, own->sceneMap = HD_UNIT_SCENE;
-        own->pointShadows = HD_UNIT_POINT_SHADOWS;
+        own->pointShadows = HD_UNIT_POINT_SHADOWS, own->cloudMap = HD_UNIT_CLOUDS;
         own->environment = HD_UNIT_ENVIRONMENT, own->environmentNight = HD_UNIT_ENVIRONMENT_NIGHT;
         own->around = HD_UNIT_AROUND, own->aroundNight = HD_UNIT_AROUND_NIGHT;
     }
-    return &ground_hd;
+    return hd;
 }
 
-void R_ShutdownHdGroundShader(void) { R_DeleteShader(&ground_hd); }
+void R_ShutdownHdGroundShader(void) { FOR_LOOP(i, QUENCHING_LOOKS) R_DeleteShader(&ground_hd[i]); }

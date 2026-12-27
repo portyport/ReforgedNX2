@@ -16,8 +16,7 @@ void vkgl_BindTexture(GLenum target, GLuint name) { if (target == GL_TEXTURE_2D 
 void vkgl_PixelStorei(GLenum name, GLint value) { if (name == GL_UNPACK_ALIGNMENT) vkr.unpack_alignment = value; }
 
 void vkgl_GenTextures(GLsizei n, GLuint *names) {
-    static uint32_t next = 1;
-    if (!vkr.num_textures) next = 1;
+    uint32_t next = MAX(vkr.next_texture, 1);
     FOR_LOOP(i, n) {
         while (next < vkr.num_textures && vkr.textures[next].live) next++;
         VKR_FIT(vkr.textures, vkr.num_textures, next);
@@ -25,6 +24,7 @@ void vkgl_GenTextures(GLsizei n, GLuint *names) {
                                             .wrap_s = GL_REPEAT, .wrap_t = GL_REPEAT, .anisotropy = 1, .max_level = 1000 };
         names[i] = next++;
     }
+    vkr.next_texture = next;
 }
 
 void vkgl_DeleteTextures(GLsizei n, GLuint const *names) {
@@ -36,6 +36,7 @@ void vkgl_DeleteTextures(GLsizei n, GLuint const *names) {
         free(texture->waiting);
         /* The name stays unused until the frame's end: the waiting list may hold it. */
         memset(texture, 0, sizeof(*texture));
+        vkr.freed_textures = true;
     }
 }
 
@@ -95,6 +96,15 @@ static void Queue(GLuint name) {
     VKR_FIT(vkr.queue_textures, max, vkr.num_queued);
     vkr.queue_textures[vkr.num_queued++] = name;
     texture->queued = true;
+}
+
+/* From here on the bound texture is only added to: no texel that something was drawn with gets another value. It is then
+ * written ahead of all drawing even while the frame uses it. Else each write ended the pass, and the chip put its colour
+ * and depth away and fetched them again in the middle of the scene. Not when the frame has drawn with it before this. */
+void VKR_TextureGrows(void) {
+    GLuint const name = vkr.bound[vkr.unit];
+    vkImage_t const *image = VKR_TextureImage(name);
+    if (image) vkr.textures[name].grows = image->used != vkr.serial;
 }
 
 /* The commands a texture is written with: ahead of the frame's drawing, unless the frame drew with it already. */
@@ -184,6 +194,7 @@ void VKR_MakeWaitingTextures(void) {
         texture->waiting = NULL;
     }
     vkr.num_queued = 0;
+    if (vkr.freed_textures) vkr.next_texture = 1, vkr.freed_textures = false; /* nothing holds the deleted names now */
 }
 
 /* Makes room for a level's data, NULL data leaving it as it comes. */
@@ -261,7 +272,7 @@ void vkgl_TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w,
         from = VKR_Transient(LevelBytes(FormatOf(image->format), (uint32_t)w, (uint32_t)h), 16);
         PackRows(from.map, data, (uint32_t)w, (uint32_t)h, format, type, image->format);
     }
-    VkCommandBuffer const cmd = WriteCommands(image);
+    VkCommandBuffer const cmd = vkr.textures[name].grows ? VKR_Upload() : WriteCommands(image);
     VKR_Barrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     vkCmdCopyBufferToImage(cmd, from.buffer, image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &(VkBufferImageCopy){
         .bufferOffset = from.offset, .imageSubresource = { image->aspect, (uint32_t)level, 0, 1 },
@@ -364,6 +375,6 @@ void VKR_ShutdownTextures(void) {
     FOR_LOOP(i, num_samplers) vkDestroySampler(vkr.device, samplers[i].sampler, NULL);
     num_samplers = 0;
     free(vkr.textures), free(vkr.queue_textures);
-    vkr.textures = NULL, vkr.queue_textures = NULL, vkr.num_textures = vkr.num_queued = 0;
+    vkr.textures = NULL, vkr.queue_textures = NULL, vkr.num_textures = vkr.num_queued = vkr.next_texture = 0;
 }
 #endif

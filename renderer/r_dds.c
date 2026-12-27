@@ -51,15 +51,27 @@ static uint32_t DDS_BlockFormat(uint32_t fourcc, uint32_t *bytes) {
     }
 }
 
-/* The least alpha of the 16 texels of a BC3 block. */
-static uint8_t DDS_BlockAlpha(uint8_t const *block) {
-    uint32_t const a = block[0], b = block[1];
-    uint64_t bits = 0;
+/* What a three-bit code of a BC3 block with the ends a and b stands for. */
+static uint32_t DDS_Alpha(uint32_t a, uint32_t b, uint32_t code) {
+    if (code < 2) return code ? b : a;
+    if (a > b) return ((8 - code) * a + (code - 1) * b) / 7;
+    return code == 6 ? 0 : code == 7 ? 255 : ((6 - code) * a + (code - 1) * b) / 5;
+}
+
+#define DDS_CODES 0x249249249249ull // the lowest bit of each of a block's 16 three-bit codes
+
+/* The least alpha of the 16 texels of a BC3 block, or any value from `enough` up when it is not below that. Of most
+ * blocks the two ends tell it: none is less than both, but for code 6 of a block that has 0 of its own. */
+static uint8_t DDS_BlockAlpha(uint8_t const *block, uint8_t enough) {
+    uint64_t word;
     uint32_t least = 255;
-    FOR_LOOP(i, 6) bits |= (uint64_t)block[2 + i] << (8 * i);
+    memcpy(&word, block, 8); /* two ends, then the codes from the lowest bit on */
+    uint32_t const a = word & 255, b = word >> 8 & 255;
+    uint64_t const bits = word >> 16;
+    if (a <= b && (bits >> 2 & bits >> 1 & ~bits & DDS_CODES)) return 0;
+    if (MIN(a, b) >= enough) return enough;
     FOR_LOOP(i, 16) {
-        uint32_t const at = (uint32_t)(bits >> (3 * i)) & 7;
-        uint32_t const alpha = at < 2 ? block[at] : a > b ? ((8 - at) * a + (at - 1) * b) / 7 : at == 6 ? 0 : at == 7 ? 255 : ((6 - at) * a + (at - 1) * b) / 5;
+        uint32_t const alpha = DDS_Alpha(a, b, (uint32_t)(bits >> (3 * i)) & 7);
         least = MIN(least, alpha);
     }
     return (uint8_t)least;
@@ -71,7 +83,7 @@ static uint8_t DDS_LeastAlpha(uint8_t const *at, uint64_t size, uint32_t format)
     if (format == GL_COMPRESSED_RGB_S3TC_DXT1_EXT) return 255;
     if (format != GL_COMPRESSED_RGBA_S3TC_DXT5_EXT) return 0;
     for (uint64_t i = 0; i < size && least; i += 16)
-        if (!i || memcmp(at + i, at + i - 16, 8)) least = MIN(least, DDS_BlockAlpha(at + i));
+        if (!i || memcmp(at + i, at + i - 16, 8)) least = MIN(least, DDS_BlockAlpha(at + i, least));
     return least;
 }
 
@@ -85,9 +97,28 @@ static uint32_t DDS_WholeCells(uint8_t const *at, uint32_t width, uint32_t heigh
     if (format != GL_COMPRESSED_RGBA_S3TC_DXT5_EXT || (width != height && width != height * 2) || wide < 8 || high < 4) return 0;
     FOR_LOOP(y, high) FOR_LOOP(x, wide) {
         uint32_t const cell = 1u << (y * 4 / high * 8 + x * 8 / wide);
-        if ((cells & cell) && DDS_BlockAlpha(at + ((size_t)y * wide + x) * 16) < DDS_SOLID) cells &= ~cell;
+        if ((cells & cell) && DDS_BlockAlpha(at + ((size_t)y * wide + x) * 16, DDS_SOLID) < DDS_SOLID) cells &= ~cell;
     }
     return cells;
+}
+
+/* The texels of a BC3 level, as the GPU would unpack them. Asking it held the frame up for 3 ms and more, once for each
+ * kind of building with a shadow picture. */
+static color32_t *DDS_Unpack(uint8_t const *at, uint32_t width, uint32_t height) {
+    color32_t *texels = ri.MemAlloc((long)((size_t)width * height * sizeof(*texels)));
+    FOR_LOOP(y, height) FOR_LOOP(x, width) {
+        uint8_t const *block = at + ((size_t)(y / 4) * ((width + 3) / 4) + x / 4) * 16;
+        uint32_t const i = y % 4 * 4 + x % 4, code = block[12 + y % 4] >> (x % 4 * 2) & 3;
+        uint32_t const p = block[8] | block[9] << 8, q = block[10] | block[11] << 8; /* the two colours, 5, 6 and 5 bits */
+        uint32_t const share = (uint32_t[]){ 3, 0, 2, 1 }[code]; /* thirds of the first */
+        uint64_t word;
+        memcpy(&word, block, 8);
+#define PART(shift, bits) (((p >> shift & ((1 << bits) - 1)) * share + (q >> shift & ((1 << bits) - 1)) * (3 - share)) * 255 / (3 * ((1 << bits) - 1)))
+        texels[(size_t)y * width + x] = (color32_t){ .r = (uint8_t)PART(11, 5), .g = (uint8_t)PART(5, 6), .b = (uint8_t)PART(0, 5),
+                                                     .a = (uint8_t)DDS_Alpha(word & 255, word >> 8 & 255, (uint32_t)(word >> (16 + 3 * i)) & 7) };
+#undef PART
+    }
+    return texels;
 }
 
 /* r_texture_quality: 2 (High) takes every level, 1 leaves out the largest, 0 the two largest. Read on the thread that
@@ -181,19 +212,21 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
         }
         uint32_t const skip = DDS_SkippedLevels(width, height, mipMapCount);
         uint32_t offset = 0, w = width, h = height;
-        texture->least_alpha = 255;
+        texture->least_alpha = 255, texture->no_alpha = format == GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
         R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
         for (uint32_t i = 0; i < mipMapCount; i++) {
             uint64_t const size = ((w + 3ull) / 4) * ((h + 3ull) / 4) * blockSize;
             if (pixelOffset + offset + size > filesize) {
                 fprintf(stderr,"DDS: truncated compressed level %u (%ux%u)\n",i,w,h);
-                R_DeleteGLTextures(1,&texture->texid); ri.MemFree(texture); return NULL;
+                R_DeleteGLTextures(1,&texture->texid); SAFE_DELETE(texture->texels, ri.MemFree); ri.MemFree(texture); return NULL;
             }
             if (i >= skip) {
                 R_Call(glCompressedTexImage2D, GL_TEXTURE_2D, i - skip, format, w, h, 0, size, buf + pixelOffset + offset);
                 texture->bytes += (uint32_t)size;
                 texture->least_alpha = MIN(texture->least_alpha, DDS_LeastAlpha(buf + pixelOffset + offset, size, format));
                 if (i == skip) texture->whole_cells = DDS_WholeCells(buf + pixelOffset + offset, w, h, format);
+                if (!i && MAX(w, h) <= KEPT_SIDE && format == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)
+                    texture->texels = DDS_Unpack(buf + pixelOffset + offset, w, h);
             }
             offset += size;
             w=MAX(1,w/2); h=MAX(1,h/2);
@@ -286,5 +319,32 @@ TEST(renderer_dds, retail_single_level_without_mipmap_flag) {
     T_EQ(bytes,124); T_EQ(width,76); T_EQ(height,76); T_EQ(count,1);
     header[10]|=2; header[28]=3;
     DDS_ParseHeader(header,&bytes,&width,&height,&count); T_EQ(count,3);
+}
+
+TEST(renderer_dds, a_blocks_least_alpha_by_its_ends) {
+    uint8_t block[16] = { 0 };
+    uint32_t seed = 1, wrong = 0;
+    FOR_LOOP(n, 200000) {
+        uint32_t least = 255;
+        uint64_t bits = 0;
+        FOR_LOOP(i, 8) {
+            seed = seed * 1103515245 + 12345, block[i] = (uint8_t)(seed >> 16);
+            /* ends near each other and near solid, and blocks of few codes, as pictures have them */
+            if (i < 2 && n % 3) block[i] = (uint8_t)(250 + block[i] % 6);
+            if (i >= 2 && n % 5 == 0) block[i] = n % 2 ? 0x00 : 0xff;
+            if (i >= 2) bits |= (uint64_t)block[i] << (8 * (i - 2));
+        }
+        uint32_t const a = block[0], b = block[1];
+        FOR_LOOP(i, 16) {
+            uint32_t const code = (uint32_t)(bits >> (3 * i)) & 7;
+            uint32_t const table[8] = { a, b, a > b ? (6 * a + b) / 7 : (4 * a + b) / 5, a > b ? (5 * a + 2 * b) / 7 : (3 * a + 2 * b) / 5,
+                                        a > b ? (4 * a + 3 * b) / 7 : (2 * a + 3 * b) / 5, a > b ? (3 * a + 4 * b) / 7 : (a + 4 * b) / 5,
+                                        a > b ? (2 * a + 5 * b) / 7 : 0, a > b ? (a + 6 * b) / 7 : 255 };
+            least = MIN(least, table[code]);
+        }
+        wrong += DDS_BlockAlpha(block, 255) != least;
+        wrong += (DDS_BlockAlpha(block, DDS_SOLID) < DDS_SOLID) != (least < DDS_SOLID);
+    }
+    T_EQ(wrong, 0);
 }
 #endif

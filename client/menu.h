@@ -34,6 +34,9 @@ typedef enum {
 #define MENU_MOUSE_PARAM(dx, dy)  ((int32_t)(((uint16_t)(int16_t)(dx)) | ((uint32_t)((uint16_t)(int16_t)(dy)) << 16)))
 #define MENU_MOUSE_PARAM_X(p)     ((int16_t)(((uint32_t)(p)) & 0xFFFF))
 #define MENU_MOUSE_PARAM_Y(p)     ((int16_t)((((uint32_t)(p)) >> 16) & 0xFFFF))
+#define MENU_KEY_TAB_BEFORE 144 // K_PAGEUP and K_PAGEDOWN (keys.h), which L and R send too: the tab beside the one that is up
+#define MENU_KEY_TAB_AFTER 145
+#define MENU_PAD_POPUP_CLOSED (-1) // the direction of GamepadNavigate, beside 0 up, 1 right, 2 down and 3 left
 
 typedef struct {
     char address[64];
@@ -206,7 +209,8 @@ typedef struct {
     void (*KeyEvent)(int key, uint32_t mods, bool down, uint32_t time);
     void (*TextInput)(cstring_t text);
     bool (*MouseEvent)(menuMouseEvent_t event, int x, int y, int32_t param, uint32_t mods);
-    /* Move a pointer to the nearest menu control in the requested direction. */
+    /* Move a pointer to the nearest menu control in the requested direction. MENU_PAD_POPUP_CLOSED, asked every frame:
+     * back to the control whose list the D-pad was in, once it has closed. */
     bool (*GamepadNavigate)(int direction, int x, int y, int *out_x, int *out_y);
     
     void (*UpdateLobbySetup)(lobbyState_t const *state);

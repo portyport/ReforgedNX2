@@ -1007,14 +1007,34 @@ static bool CL_PadMenuMove(int d, bool held) {
     return true;
 }
 
-/* A held D-pad goes on by itself, on the command card and in the window it was pressed in. */
+/* The same in the main menu, which has its own frames. */
+static bool CL_PadInMenu(void) { return CL_MenuActive() && cls.key_dest == key_menu && menu.GamepadNavigate; }
+static bool CL_PadNativeMenuMove(int d) {
+    int x, y;
+    if (!menu.GamepadNavigate(d, (int)mouse.origin.x, (int)mouse.origin.y, &x, &y)) return false;
+    mouse.origin = (vec2_t){ (float)x, (float)y };
+    CL_GamepadDispatchPointer(SDL_MOUSEMOTION, 0, x, y);
+    return true;
+}
+
+/* L and R in a menu with tabs: the one beside it. The main menu's screens take the key and may do nothing with it. */
+static bool CL_PadStepTab(int step, uint32_t time) {
+    if (!CL_PadInMenu() || !menu.KeyEvent) return CL_WindowModalActive() && CL_WindowStepTab(step);
+    menu.KeyEvent(step > 0 ? MENU_KEY_TAB_AFTER : MENU_KEY_TAB_BEFORE, 0, true, time);
+    return true;
+}
+
+/* A held D-pad goes on by itself, in the menu, on the command card and in the window it was pressed in. */
 static void CL_PadHeldDpad(void) {
     bool const card = CL_PadCardReady() && SCR_PadCardActive();
     vec2_t to;
     if (CL_WindowPadPopupClosed(SCR_ScreenToUI((int)mouse.origin.x, (int)mouse.origin.y), &to)) CL_PadMenuPoint(to);
-    if ((!card && !CL_WindowModalActive()) || gamepad.y || (int32_t)(SDL_GetTicks() - gamepad.card_repeat_ms) < 0) return;
+    bool const in_menu = CL_PadInMenu();
+    if (in_menu) CL_PadNativeMenuMove(MENU_PAD_POPUP_CLOSED);
+    if ((!card && !in_menu && !CL_WindowModalActive()) || gamepad.y || (int32_t)(SDL_GetTicks() - gamepad.card_repeat_ms) < 0) return;
     FOR_LOOP(d, 4) if (gamepad.down_dpad[d] && (card || gamepad.menu_dpad == d + 1)) {
         if (card) SCR_PadCardMove(d);
+        else if (in_menu) CL_PadNativeMenuMove(d);
         else CL_PadMenuMove(d, true);
         gamepad.card_repeat_ms = SDL_GetTicks() + CL_PAD_CARD_REPEAT_MS;
         return;
@@ -1050,13 +1070,10 @@ static void CL_GamepadDpad(int d, bool down, uint32_t time) {
         }
         if (CL_GamepadModal() || SCR_GamepadRadialActive()) {
             if (gamepad.y || SCR_GamepadRadialActive()) return;
-            if (CL_MenuActive() && cls.key_dest == key_menu && menu.GamepadNavigate) {
-                int x, y;
-                if (menu.GamepadNavigate(d, (int)mouse.origin.x, (int)mouse.origin.y, &x, &y)) {
-                    mouse.origin = (vec2_t){ (float)x, (float)y };
-                    CL_GamepadDispatchPointer(SDL_MOUSEMOTION, 0, x, y);
-                    return;
-                }
+            if (CL_PadInMenu() && CL_PadNativeMenuMove(d)) {
+                gamepad.menu_dpad = d + 1;
+                gamepad.card_repeat_ms = time + CL_PAD_CARD_DELAY_MS;
+                return;
             }
             if (CL_PadMenuMove(d, false)) {
                 gamepad.menu_dpad = d + 1;
@@ -1190,6 +1207,8 @@ static void CL_GamepadRole(int button, bool down, uint32_t ts) {
         CL_GamepadDpad(dir, down, ts);
         return;
     }
+    if (down && (button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) &&
+        !gamepad.start && CL_PadStepTab(button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER ? 1 : -1, ts)) return;
     switch (button) {
         case SDL_CONTROLLER_BUTTON_BACK:
             if (gamepad.back == down) break;
@@ -2747,8 +2766,22 @@ static void CL_GamepadMotion(void) {
     if (CL_PointerMotion(&motion)) CL_UpdateHover(motion.x, motion.y);
 }
 
+/* The next event, with the mouse's motions that follow one another as one: a fast mouse sends sixteen in a frame, and
+ * each was taken through all of the HUD to find what it is over. `ahead` is what was read past them. */
+static bool CL_NextEvent(int (*poll_event)(SDL_Event *), SDL_Event *event, SDL_Event *ahead) {
+    if (ahead->type) *event = *ahead, ahead->type = 0;
+    else if (!poll_event(event)) return false;
+    while (event->type == SDL_MOUSEMOTION && poll_event(ahead)) {
+        if (ahead->type != SDL_MOUSEMOTION || ahead->motion.which != event->motion.which) return true;
+        ahead->motion.xrel += event->motion.xrel, ahead->motion.yrel += event->motion.yrel;
+        *event = *ahead;
+    }
+    ahead->type = 0;
+    return true;
+}
+
 static void CL_InputEvents(int (*poll_event)(SDL_Event *)) {
-    SDL_Event event;
+    SDL_Event event, ahead = { 0 };
     /* Hover is presentation-only; ray-pick the last eligible motion after draining SDL input. */
     SDL_MouseMotionEvent hover_motion = { 0 };
     bool hover_update_pending = false;
@@ -2757,7 +2790,7 @@ static void CL_InputEvents(int (*poll_event)(SDL_Event *)) {
 
     mouse.event = UI_EVENT_NONE;
     mouse.wheel = 0;
-    while(poll_event(&event)) {
+    while (CL_NextEvent(poll_event, &event, &ahead)) {
         /* SDL turns SIGTERM and SIGINT (a logout, `kill`, Ctrl+C) into SDL_QUIT. Nothing here handled it, so the game
          * ran on until SIGKILL; it quits now as the window's close button and Alt+F4 do, telling a LAN host first. */
         if (event.type == SDL_QUIT) {
@@ -4634,7 +4667,7 @@ TEST(client_input, menu_sdl_input_is_exclusive_with_world_presentation) {
 
 static uint32_t test_maps_refresh_calls;
 static PATHSTR test_map_imported_arg;
-static SDL_Event test_drop_events[2];
+static SDL_Event test_drop_events[6];
 static int test_drop_cursor, test_drop_count;
 static void CL_TestMapsRefresh_f(void) { test_maps_refresh_calls++; }
 static void CL_TestMapImported_f(void) { snprintf(test_map_imported_arg, sizeof(test_map_imported_arg), "%s", Cmd_Argv(1)); }
@@ -4642,6 +4675,31 @@ static int CL_TestPollDropEvents(SDL_Event *event) {
     if (test_drop_cursor >= test_drop_count) return 0;
     *event = test_drop_events[test_drop_cursor++];
     return 1;
+}
+
+/* Motions in a row are one, with all of their travel; a click between two of them still finds the pointer where it was. */
+TEST(client_input, motions_in_a_row_are_one) {
+    SDL_Event event, ahead = { 0 };
+    SDL_Event const events[] = {
+        { .motion = { .type = SDL_MOUSEMOTION, .x = 10, .y = 20, .xrel = 1, .yrel = -2 } },
+        { .motion = { .type = SDL_MOUSEMOTION, .x = 13, .y = 25, .xrel = 3, .yrel = 5 } },
+        { .motion = { .type = SDL_MOUSEMOTION, .x = 14, .y = 26, .xrel = 1, .yrel = 1 } },
+        { .button = { .type = SDL_MOUSEBUTTONDOWN, .button = SDL_BUTTON_LEFT, .x = 14, .y = 26 } },
+        { .motion = { .type = SDL_MOUSEMOTION, .x = 50, .y = 60, .xrel = 36, .yrel = 34 } },
+        { .motion = { .type = SDL_MOUSEMOTION, .which = CL_GAMEPAD_MOUSE_ID, .x = 70, .y = 80 } },
+    };
+    _Static_assert(sizeof(events) <= sizeof(test_drop_events), "the queue holds them");
+    memcpy(test_drop_events, events, sizeof(events));
+    test_drop_cursor = 0; test_drop_count = sizeof(events) / sizeof(*events);
+    T_ASSERT(CL_NextEvent(CL_TestPollDropEvents, &event, &ahead));
+    T_EQ(event.motion.x, 14); T_EQ(event.motion.y, 26); T_EQ(event.motion.xrel, 5); T_EQ(event.motion.yrel, 4);
+    T_ASSERT(CL_NextEvent(CL_TestPollDropEvents, &event, &ahead));
+    T_EQ(event.type, (uint32_t)SDL_MOUSEBUTTONDOWN);
+    T_ASSERT(CL_NextEvent(CL_TestPollDropEvents, &event, &ahead));
+    T_EQ(event.motion.x, 50); T_EQ(event.motion.xrel, 36);
+    T_ASSERT(CL_NextEvent(CL_TestPollDropEvents, &event, &ahead));
+    T_EQ(event.motion.which, (uint32_t)CL_GAMEPAD_MOUSE_ID); T_EQ(event.motion.x, 70);
+    T_ASSERT(!CL_NextEvent(CL_TestPollDropEvents, &event, &ahead));
 }
 
 TEST(client_input, focus_gained_refreshes_maps_and_dropfile_imports_only_in_menu) {

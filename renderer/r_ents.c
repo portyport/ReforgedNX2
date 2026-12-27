@@ -395,6 +395,7 @@ uint32_t selCircles[NUM_SELECTION_CIRCLES] = { 100, 300, 100000 };
  * of every unit shadow lying on it: a building's shadow then started at the edge of its ground texture. */
 static void R_DrawUberSplats(void) {
     bool const shaded = R_ShadeGround(true);
+    tr.shader_default.state.scene.groundGain = (vec2_t){ 1, 0 }; /* the game's own pictures, as bright as its own ground */
     FOR_LOOP(i, tr.viewDef.num_entities) {
         renderEntity_t const *ent = tr.viewDef.entities + i;
         if (R_ShouldRenderUberSplat(ent) && R_EntityInView(ent)) {
@@ -403,6 +404,7 @@ static void R_DrawUberSplats(void) {
                           R_SPLAT_SHADER(&tr.shader_default), COLOR32_WHITE);
         }
     }
+    tr.shader_default.state.scene.groundGain = tr.scene.groundGain;
     if (shaded) R_ShadeGround(false);
 }
 

@@ -75,6 +75,12 @@ static void *Play(void *unused) {
     return NULL;
 }
 
+static void FreeBlocks(void) {
+    for (int i = 0; i < OUT_BUFFERS; i++) free(blocks[i].buffer), blocks[i].buffer = NULL;
+    free(filter), free(mixed);
+    filter = NULL, mixed = NULL;
+}
+
 SDL_AudioDeviceID SDL_OpenAudioDevice(char const *name, int capture, SDL_AudioSpec const *want, SDL_AudioSpec *have, int allowed) {
     (void)name, (void)allowed;
     if (open_now || capture || want->format != AUDIO_S16SYS || want->channels != 2 || !want->callback) return SDL_SetError("no such sound output"), 0;
@@ -85,7 +91,7 @@ SDL_AudioDeviceID SDL_OpenAudioDevice(char const *name, int capture, SDL_AudioSp
     spec.size = spec.samples * 4u;
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr), pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&device_lock, &attr);
+    pthread_mutex_init(&device_lock, &attr), pthread_mutexattr_destroy(&attr);
     filter = malloc(sizeof(float) * PHASES * TAPS), mixed = calloc(spec.samples + 2 * TAPS, 4);
     MakeFilter(spec.freq > OUT_RATE ? (double)OUT_RATE / spec.freq : 1);
     have_frames = TAPS, at_frame = 0, phase = 0; /* starts from silence */
@@ -97,6 +103,7 @@ SDL_AudioDeviceID SDL_OpenAudioDevice(char const *name, int capture, SDL_AudioSp
     if (R_FAILED(audoutStartAudioOut()) || NX_StartThread(&worker, 1u << 20, Play, NULL)) {
         atomic_store(&running, false), open_now = false;
         audoutExit();
+        FreeBlocks();
         return SDL_SetError("the sound output did not start"), 0;
     }
     if (have) *have = spec;
@@ -110,9 +117,8 @@ void SDL_CloseAudioDevice(SDL_AudioDeviceID device) {
     pthread_join(worker, NULL);
     audoutStopAudioOut();
     audoutExit();
-    for (int i = 0; i < OUT_BUFFERS; i++) free(blocks[i].buffer);
-    free(filter), free(mixed);
-    filter = NULL, mixed = NULL, open_now = false;
+    FreeBlocks();
+    open_now = false;
 }
 void SDL_PauseAudioDevice(SDL_AudioDeviceID device, int on) { (void)device; atomic_store(&paused, on != 0); }
 void SDL_LockAudioDevice(SDL_AudioDeviceID device) { if (device && open_now) pthread_mutex_lock(&device_lock); }

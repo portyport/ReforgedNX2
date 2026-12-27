@@ -216,10 +216,10 @@ model_t *R_RegisterLoadedModelEntry(cstring_t modelFilename, cstring_t resolvedP
 
 /* Maps loaded from here on show the graphics the storage was last set to (FS_UseGraphics). Whoever holds an old model
  * or texture keeps it, under no name. */
-static bool R_FollowGraphics(void) {
+bool R_FollowGraphics(void) {
     static int shown = -1;
     int const mode = ri.CvarString ? atoi(ri.CvarString("fs_graphics", "0")) * 2 + atoi(ri.CvarString("fs_reduced_violence", "0")) +
-                                     atoi(ri.CvarString("fs_classic_art", "0")) * 8 : 0;
+                                     (atoi(ri.CvarString("fs_quenching", "0")) + atoi(ri.CvarString("fs_classic_art", "0")) * 4) * 8 : 0;
     if (mode == shown) return false;
     bool const changed = shown >= 0;
     shown = mode;

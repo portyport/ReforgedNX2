@@ -116,10 +116,13 @@ typedef struct vertex {
     uint8_t boneWeight[MAX_SKIN_BONES];
 } vertex_t;
 
+#define KEPT_SIDE 32u // texels; the shadow pictures of buildings, which the ground reads as they come into view, have 4 to 20
+
 struct texture {
     color32_t first_pixel; /* Decoded level-zero texel, for authored solid-color assets. */
     bool has_first_pixel;
     bool cube; /* a cube map: for R_BindCube only */
+    bool no_alpha; /* a DDS whose format has none */
     uint8_t least_alpha; /* no texel of any level has less; 0 where nobody looked */
     uint32_t whole_cells; /* bit row * 8 + column of eight by four parts: a tile of ground there hides what is beneath it */
     bool solid; /* every level-zero texel equals first_pixel: drawing it equals a first_pixel-tinted white quad */
@@ -130,6 +133,7 @@ struct texture {
     uint32_t diffuse_cube; /* of an environment map: the light a surface facing a way gets from all around */
     uint32_t width;
     uint32_t height;
+    color32_t *texels; /* the first level of a small DDS with alpha, for R_ReadTexture; or NULL */
     texture_t *next;
 };
 
@@ -182,7 +186,7 @@ typedef enum {
 /* Texture units of the HD programs, in the order of their samplers. */
 typedef enum {
     HD_UNIT_NORMAL = 4, HD_UNIT_ORM, HD_UNIT_EMISSIVE, HD_UNIT_TEAM, HD_UNIT_ENVIRONMENT, HD_UNIT_ENVIRONMENT_NIGHT,
-    HD_UNIT_AROUND, HD_UNIT_AROUND_NIGHT, HD_UNIT_POINT_SHADOWS, HD_UNIT_SCENE,
+    HD_UNIT_AROUND, HD_UNIT_AROUND_NIGHT, HD_UNIT_POINT_SHADOWS, HD_UNIT_SCENE, HD_UNIT_CLOUDS,
 } hdUnit_t;
 
 /* r_water: the Options' Enhanced Water box, independent of Lighting. Classic water is the textured, depth-tinted surface
@@ -243,6 +247,9 @@ static inline vec4_t R_SceneFogShape(viewDef_t const *view) {
 typedef struct {
     int mode;        /* lightingMode_t */
     int hdr;         /* a world view with room above diffuse white */
+    int look;        /* quenchingLook_t of a world view in the Reforged graphics: which of the HD programs draw it */
+    float clouds;    /* seconds that the shadows of clouds have drifted for; read by those programs only */
+    vec2_t groundGain; /* what they brighten the ground by: a factor, and a share of white */
     int water;       /* waterMode_t; read by the default program only */
     vec4_t waterArea; /* the view's rectangle in the offscreen picture, whose copy the water is drawn over */
     waterSurface_t surface; /* of the water; read by the Reforged ground program only */
@@ -302,7 +309,7 @@ typedef struct defaultState_s {
     vec3_t shadeGrid;  /* BZ_SHADOW_BAKED's width and height in texels, and the side of its pieces */
     int surface;    /* surfaceKind_t; plain unless the layer being drawn says otherwise */
     /* Read by sd_ground_hd only: the units (hdUnit_t) and BZ_HD_HAS_* of the layer being drawn. */
-    int normalMap, ormMap, environment, environmentNight, around, aroundNight, material, sceneMap, pointShadows;
+    int normalMap, ormMap, environment, environmentNight, around, aroundNight, material, sceneMap, pointShadows, cloudMap;
     float night, environmentLevels;
     sceneLight_t scene;
 } defaultState_t;
@@ -355,7 +362,7 @@ typedef struct modelState_s {
     int instances; /* sampler unit of the instance texture (instanced variant) */
     int instanceBase; /* texel index of the first draw record of an instanced draw */
     /* The rest is read by sd_model_hd only. */
-    int normalMap, ormMap, emissiveMap, teamColor, environment, environmentNight, around, aroundNight, pointShadows; /* units: hdUnit_t */
+    int normalMap, ormMap, emissiveMap, teamColor, environment, environmentNight, around, aroundNight, pointShadows, cloudMap; /* units: hdUnit_t */
     int material;       /* BZ_HD_HAS_*; 0: a classic layer */
     float emissiveGain, fresnelTeam;
     vec4_t fresnel;     /* the layer's rim light: colour, strength */
@@ -609,6 +616,9 @@ bool R_CasterCounts(shownCasters_t const *shown, sphere3_t const *caster);
 bool R_CasterBoxCounts(shownCasters_t const *shown, vec3_t const corners[8]);
 /* Whether a model counts in the depth map being drawn, down to the ground there is and not under the black mask. */
 bool R_CasterShows(sphere3_t const *caster, box3_t const *bounds, mat4_t const *transform);
+void R_BindClouds(void); /* on HD_UNIT_CLOUDS */
+void R_ShutdownClouds(void);
+uint8_t R_CloudCover(uint32_t x, uint32_t y);
 void R_RenderPointShadows(void); /* r_point_shadows; binds HD_UNIT_POINT_SHADOWS either way */
 void R_BeginShadowTarget(void); /* R_SetupGL(true): the depth map being drawn, bound and cleared */
 void R_ShutdownShadows(void);
@@ -652,6 +662,7 @@ model_t *R_LoadRegisteredModel(cstring_t modelFilename);
 void R_ReleaseRegisteredModel(model_t *model);
 void R_ForgetModel(cstring_t name);
 void R_ForgetFile(cstring_t name);
+bool R_FollowGraphics(void); /* whether they changed since it was last asked */
 void R_RegisterMapAssets(cstring_t mapFileName);
 bool R_MapAssetCandidate(cstring_t asset, string_t candidate, uint32_t candidate_size);
 typedef struct {

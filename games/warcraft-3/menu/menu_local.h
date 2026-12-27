@@ -43,6 +43,7 @@ typedef enum {
     UI_GLUE_OPTIONS,
     UI_GLUE_MULTIPLAYER_PRE_GAME_CHAT,
     UI_GLUE_BATTLENET_CUSTOM,
+    UI_GLUE_OWN, /* the scene alone, for a screen with a panel of its own: Options */
     UI_GLUE_PANEL_COUNT,
 } uiGluePanel_t;
 
@@ -54,8 +55,6 @@ typedef struct { uiGluePanel_t panel; int tab, page, right; } glueDest_t;
 /* Single Player glue tabs past Custom Game (tab 1). ProfilePanel sits on RealmSelection's left frame (retail 1.29.2
  * shows the same chained panel there); with no profile chosen the right shows MainCancelPanel, the cancel panel only. */
 enum { UI_GLUE_SP_PROFILE = 2, UI_GLUE_SP_CANCEL_ONLY = 3 };
-/* Options' right side: the pre-game chat's taller box, which holds the six page buttons (Options' own holds three). */
-enum { UI_GLUE_OPTIONS_TALL = 2 };
 
 
 
@@ -112,7 +111,10 @@ void UI_SetKernPairs(void);
 void UI_QueueCommand(cstring_t command);
 frameDef_t const *UI_HitTest(float fdf_x, float fdf_y);
 bool UI_GamepadNavigate(int direction, vec2_t from, vec2_t *to);
+bool UI_GamepadPopupClosed(vec2_t from, vec2_t *to);
+int UI_PopupHovered(void); /* the open list's choice under the pointer, -1 for none */
 rect_t UI_GetSceneRect(void);
+vec2_t UI_PointerPlace(void); /* menu_main.c: where the pointer is, in the scene's units */
 void UI_DrawFrameInScene(frameDef_t const *frame, rect_t const *scene);
 void UI_DrawFramesInScene(frameDef_t const *const *roots, uint32_t num_roots, rect_t const *scene);
 void UI_TogglePopup(frameDef_t const *frame);

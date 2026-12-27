@@ -1,6 +1,7 @@
 #include "games/warcraft-3/common/cursor.h"
 #include "games/warcraft-3/common/area_preview.h"
 #include "renderer/r_game.h"
+#include "renderer/r_async.h"
 #include "games/warcraft-3/common/wc3_coords.h"
 #include "games/warcraft-3/common/effect_rotation.h"
 #include "mdx/r_mdx_classic.h"
@@ -519,33 +520,68 @@ typedef struct {
 
 static model_texture_cache_t model_texture_cache = { 0 };
 
+/* The models that other models bring: a building's scaffolding, what an emitter throws. A worker reads them, for in the
+ * frame that first shows one it took 130 to 200 ms on the console; until it is there nothing is drawn in its place. */
+#define WC3_PART_MODELS 1024u // hashed by name, a power of 2; the game has some 300 of them
+
 typedef struct {
-    model_t *model;
     PATHSTR path;
-} wc3AttachmentModel_t;
+    model_t *model;      /* one reference, until the next map */
+    uint32_t generation; /* of the load it waits for, 0: it is over */
+} wc3PartModel_t;
 
-static wc3AttachmentModel_t wc3_attachment_models[32];
-static uint32_t wc3_attachment_model_count;
+static wc3PartModel_t wc3_part_models[WC3_PART_MODELS];
 
-/* Cache authored MDX attachment children because they can be visited every frame while a unit animates. */
-static model_t *R_W3AttachmentModel(cstring_t path) {
+static void R_W3PartArrived(model_t *model, void *ud) {
+    wc3PartModel_t *part = ud;
+    part->generation = 0;
+    if (model && model->modeltype == ID_MDLX && model->mdx) {
+        part->model = model;
+        return;
+    }
+    fprintf(stderr, "WC3 renderer: unable to load MDX attachment model %s\n", part->path);
+    if (model) R_ReleaseRegisteredModel(model);
+}
+
+void R_W3ForgetPartModels(void) {
+    FOR_LOOP(i, WC3_PART_MODELS) if (wc3_part_models[i].model) R_ReleaseRegisteredModel(wc3_part_models[i].model);
+    memset(wc3_part_models, 0, sizeof(wc3_part_models));
+}
+
+/* NULL while it loads, and for one that cannot be loaded, which is said once. */
+model_t *R_W3PartModel(cstring_t path, bool *waits) {
+    uint32_t hash = 2166136261u;
+    if (waits) *waits = false;
     if (!path || !*path) return NULL;
-    FOR_LOOP(i, wc3_attachment_model_count)
-        if (!strcasecmp(wc3_attachment_models[i].path, path)) return wc3_attachment_models[i].model;
-    if (wc3_attachment_model_count >= sizeof(wc3_attachment_models) / sizeof(*wc3_attachment_models)) {
-        fprintf(stderr, "WC3 renderer: attachment model cache full for %s\n", path);
-        return NULL;
+    for (cstring_t c = path; *c; c++) hash = (hash ^ (uint32_t)tolower((unsigned char)*c)) * 16777619u;
+    hash ^= hash >> 15;
+    FOR_LOOP(probe, WC3_PART_MODELS) {
+        wc3PartModel_t *const part = &wc3_part_models[(hash + probe) & (WC3_PART_MODELS - 1)];
+        bool const known = part->path[0] != '\0';
+        if (known && strcasecmp(part->path, path)) continue;
+        if (known && (!part->generation || part->generation == R_AsyncGeneration())) {
+            if (waits) *waits = part->generation != 0;
+            return part->model;
+        }
+        /* new, or its load was dropped with the others of its time */
+        strlcpy(part->path, path, sizeof(part->path));
+        part->generation = 0;
+        model_t *model = R_FindCachedModel(path);
+        if (!model && R_QueueModelLoad(path, false, R_W3PartArrived, part)) {
+            part->generation = R_AsyncGeneration();
+            if (waits) *waits = true;
+            return NULL;
+        }
+        R_W3PartArrived(model ? model : R_LoadRegisteredModel(path), part);
+        return part->model;
     }
-    wc3_attachment_models[wc3_attachment_model_count].model = R_LoadRegisteredModel(path);
-    if (!wc3_attachment_models[wc3_attachment_model_count].model ||
-        wc3_attachment_models[wc3_attachment_model_count].model->modeltype != ID_MDLX) {
-        fprintf(stderr, "WC3 renderer: unable to load MDX attachment model %s\n", path);
-        wc3_attachment_models[wc3_attachment_model_count].model = NULL;
-    }
-    strlcpy(wc3_attachment_models[wc3_attachment_model_count].path, path,
-            sizeof(wc3_attachment_models[wc3_attachment_model_count].path));
-    wc3_attachment_model_count++;
-    return wc3_attachment_models[wc3_attachment_model_count - 1].model;
+    return NULL;
+}
+
+/* The pointer holds a building to place: its scaffolding is wanted in a moment. */
+void R_PrepareModelParts(model_t const *model) {
+    if (!model || model->modeltype != ID_MDLX || !model->mdx || !model->mdx->has_render_attachments) return;
+    FOR_EACH_LIST(mdxAttachment_t, attachment, model->mdx->attachments) R_W3PartModel(attachment->path, NULL);
 }
 
 static mdxSequence_t const *R_W3AttachmentSequence(mdxModel_t const *model, cstring_t name) {
@@ -623,7 +659,7 @@ static void R_W3RenderAttachmentModels(renderEntity_t const *entity, mat4_t cons
         renderEntity_t child = *entity;
         model_t *model;
 
-        model = R_W3AttachmentModel(attachments[i].path);
+        model = R_W3PartModel(attachments[i].path, NULL);
         if (!model || !model->mdx) continue;
         child.model = model;
         child.effect_model = NULL;
@@ -719,22 +755,34 @@ static wc3SplatData_t *R_W3SplatData(cstring_t id) {
     return R_W3EventRow(splat_data_rows, splat_data_count, sizeof(wc3SplatData_t), id);
 }
 
-/* Resolve and cache one data-row texture; R_LoadTexture owns missing-asset placeholders/logging. */
+static bool R_W3SplatHasArt(cstring_t dir, cstring_t file) { return dir && file && dir[0] && file[0]; }
+
+static void R_W3SplatTextureArrived(texture_t *texture, void *ud) { *(texture_t const **)ud = texture; }
+
+/* Resolve and cache one data-row texture, NULL while a worker reads it; the loads own missing-asset placeholders and
+ * logging. The rows outlive the load: a map's registration drops the loads before it reads the tables again. */
 static texture_t const *R_W3LoadSplatTexture(wc3SplatTextureParams_t const *params) {
     PATHSTR path;
 
     if (!params || !params->texture || !params->attempted) return NULL;
     if (*params->texture || *params->attempted) return *params->texture;
+    if (R_W3SplatHasArt(params->dir, params->file)) {
+        snprintf(path, sizeof(path), "%s\\%s.blp", params->dir, params->file);
+        if ((*params->texture = R_FindCachedTexture(path)) ||
+            R_QueueTextureLoad(path, R_W3SplatTextureArrived, (void *)params->texture)) {
+            *params->attempted = true;
+            return *params->texture;
+        }
+    }
     /* Lazy texture registration may touch GL bindings. Finish previously
      * queued splats before loading, then resume an empty batch so its first
      * actual rectangle always reinstalls the shader, texture and VAO. */
     if (event_splat_batch_active) R_EndSplatBatch();
     *params->attempted = true;
-    if (!params->dir || !params->file || !params->dir[0] || !params->file[0]) {
+    if (!R_W3SplatHasArt(params->dir, params->file)) {
         fprintf(stderr, "WC3 renderer: %s row '%s' has no splat texture path\n",
                 params->family ? params->family : "splat", params->name ? params->name : "(unnamed)");
     } else {
-        snprintf(path, sizeof(path), "%s\\%s.blp", params->dir, params->file);
         *params->texture = R_LoadTexture(path);
     }
     if (event_splat_batch_active) R_BeginSplatBatch(R_SPLAT_SHADER(&tr.shader_default));
@@ -908,20 +956,27 @@ static void R_W3ClearEventWarnings(void) {
     event_warning_overflow_logged = false;
 }
 
-void R_LoadAssets(void) {
-    FOR_LOOP(i, MODEL_COUNT) {
-        tr.model[i] = R_LoadModel(modelNames[i]);
-    }
+/* Which pictures the ground and the cliffs have. Read for each map: the Quenching Mod has its own tables, and it can be
+ * turned on or off between maps. */
+static void R_LoadGroundTables(void) {
     FS_SLKFreeIndex(&g_terrain_idx);
     FS_SLKFreeRows(terrain_schema, g_terrain_rows, g_terrain_count, sizeof(w3TerrainArt_t));
+    g_terrain_rows = NULL;
     g_terrain_count = ri.LoadSlk("TerrainArt\\Terrain.slk", terrain_schema, (void **)&g_terrain_rows, sizeof(w3TerrainArt_t));
     if (!g_terrain_count) fprintf(stderr, "Renderer: failed to load TerrainArt\\Terrain.slk\n");
     FS_SLKBuildIndex(&g_terrain_idx, g_terrain_rows, g_terrain_count, sizeof(w3TerrainArt_t));
     FS_SLKFreeIndex(&g_cliff_idx);
     FS_SLKFreeRows(cliff_schema, g_cliff_rows, g_cliff_count, sizeof(w3CliffType_t));
+    g_cliff_rows = NULL;
     g_cliff_count = ri.LoadSlk("TerrainArt\\CliffTypes.slk", cliff_schema, (void **)&g_cliff_rows, sizeof(w3CliffType_t));
     if (!g_cliff_count) fprintf(stderr, "Renderer: failed to load TerrainArt\\CliffTypes.slk\n");
     FS_SLKBuildIndex(&g_cliff_idx, g_cliff_rows, g_cliff_count, sizeof(w3CliffType_t));
+}
+
+void R_LoadAssets(void) {
+    FOR_LOOP(i, MODEL_COUNT) {
+        tr.model[i] = R_LoadModel(modelNames[i]);
+    }
     FS_SLKFreeRows(anim_lookup_schema, anim_lookup_rows, anim_lookup_count, sizeof(wc3AnimLookup_t));
     FS_SLKFreeRows(anim_sound_schema, anim_sound_rows, anim_sound_count, sizeof(wc3AnimSound_t));
     anim_lookup_rows = NULL; anim_lookup_count = 0;
@@ -977,8 +1032,7 @@ void R_Shutdown(void) {
     /* R_ShutdownModels runs first and owns the cached model allocation; only clear our borrowed handle here. */
     cursor_model = NULL; cursor_active_model = NULL; cursor_load_attempted = false; cursor_anim = NULL;
     cursor_model_name[0] = 0;
-    memset(wc3_attachment_models, 0, sizeof(wc3_attachment_models));
-    wc3_attachment_model_count = 0;
+    memset(wc3_part_models, 0, sizeof(wc3_part_models));
     FS_SLKFreeIndex(&g_terrain_idx);
     FS_SLKFreeRows(terrain_schema, g_terrain_rows, g_terrain_count, sizeof(w3TerrainArt_t));
     g_terrain_rows = NULL; g_terrain_count = 0;
@@ -1526,6 +1580,8 @@ void R_RegisterMap(cstring_t mapFileName) {
     double stage_start = MAP_LOAD_NOW();
     cursor_active_model = NULL; cursor_anim = NULL;
     R_SetMapAssetScope(mapFileName);
+    if (mapFileName && *mapFileName) R_LoadGroundTables();
+    R_W3ForgetPartModels(); /* another map may bring its own under the same names */
     R_W3ClearEventSpawns();
     R_W3ClearCameraEventStates();
     R_W3ClearEventSplats();
@@ -1752,7 +1808,7 @@ static void R_W3CollectSceneLights(void) {
             uint32_t const count = MDLX_CollectChildModels(&MAKE(mdxPose_t, .model = mdx, .transform = &transform,
                 .frame = ent->frame, .oldframe = ent->oldframe), attachments, MDLX_CHILD_MODELS);
             FOR_LOOP(a, count) {
-                model_t *child_model = R_W3AttachmentModel(attachments[a].path);
+                model_t *child_model = R_W3PartModel(attachments[a].path, NULL);
                 if (!child_model || !child_model->mdx || !child_model->mdx->lights) continue;
                 renderEntity_t child = *ent;
                 child.model = child_model;
@@ -2613,7 +2669,7 @@ static void R_W3EmitSplatEvent(wc3EventParams_t const *params, uint32_t key) {
         return;
     }
     R_W3WarnUnsupportedSplatFields(row);
-    if (!R_W3SplatTexture(row)) return;
+    if (!R_W3SplatTexture(row) && !R_W3SplatHasArt(row->dir, row->file)) return;
     splat = R_W3AllocEventSplat();
     *splat = (wc3EventSplat_t){
         .kind = WC3_EVENT_SPLAT_SPLAT,
@@ -2650,7 +2706,7 @@ static void R_W3EmitUberSplatEvent(wc3EventParams_t const *params) {
             fprintf(stderr, "WC3 renderer: UberSplatData '%s' has invalid scale %.3f\n", id, row->scale);
         return;
     }
-    if (!R_W3UberSplatTexture(row)) return;
+    if (!R_W3UberSplatTexture(row) && !R_W3SplatHasArt(row->dir, row->file)) return;
     if (!MDLX_EventWorldTransform(params->model, params->event, params->entity,
                                   params->transform, &event_transform)) {
         if (R_W3EventWarningShouldLog("uber-splat-transform", id))
@@ -2686,11 +2742,12 @@ static bool R_W3RenderEventSplat(wc3EventSplat_t *splat) {
         wc3SplatUV_t uv;
         vec2_t mins, maxs;
 
-        if (!row || !(texture = R_W3SplatTexture(row))) { splat->active = false; return false; }
+        if (!row) { splat->active = false; return false; }
         life_ms = MAX(0.0f, row->lifespan) * 1000.0f;
         decay_ms = MAX(0.0f, row->decay_time) * 1000.0f;
         total_ms = life_ms + decay_ms;
         if (life_ms > 0.0f && decay_ms > 0.0f && (float)elapsed >= total_ms) { splat->active = false; return false; }
+        if (!(texture = R_W3SplatTexture(row))) return false; /* it is still being read */
 
         start_color = R_W3SplatColor(&MAKE(wc3SplatColorValue_t, .r = row->start_r, .g = row->start_g,
             .b = row->start_b, .a = row->start_a));
@@ -2722,12 +2779,13 @@ static bool R_W3RenderEventSplat(wc3EventSplat_t *splat) {
         float birth_ms, pause_ms, decay_ms, total_ms;
         color32_t start_color, middle_color, end_color, color;
 
-        if (!row || !(texture = R_W3UberSplatTexture(row))) { splat->active = false; return false; }
+        if (!row) { splat->active = false; return false; }
         birth_ms = MAX(0.0f, row->birth_time) * 1000.0f;
         pause_ms = MAX(0.0f, row->pause_time) * 1000.0f;
         decay_ms = MAX(0.0f, row->decay_time) * 1000.0f;
         total_ms = birth_ms + pause_ms + decay_ms;
         if (total_ms > 0.0f && (float)elapsed >= total_ms) { splat->active = false; return false; }
+        if (!(texture = R_W3UberSplatTexture(row))) return false;
         start_color = R_W3SplatColor(&MAKE(wc3SplatColorValue_t, .r = row->start_r, .g = row->start_g,
             .b = row->start_b, .a = row->start_a));
         middle_color = R_W3SplatColor(&MAKE(wc3SplatColorValue_t, .r = row->middle_r, .g = row->middle_g,

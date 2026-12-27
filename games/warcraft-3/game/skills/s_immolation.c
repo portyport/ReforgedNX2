@@ -174,7 +174,7 @@ bool S_UpdatePermanentImmolation(edict_t *ent) {
  * 1.29.2 is not measured. */
 static uint32_t cloak_ability(edict_t *unit, edict_t const *exclude) {
     if (!unit || !unit->unit_state) return 0;
-    if (G_InventoryCanUseItems(unit)) FOR_LOOP(i, G_EffectSlots(unit)) {
+    if (unit->inventory && G_InventoryCanUseItems(unit)) FOR_LOOP(i, G_EffectSlots(unit)) {
         edict_t *item = G_InventoryItem(unit, i);
         cstring_t const list = item && item != exclude ? G_ItemAbilityList(item) : NULL;
         if (!list) continue;

@@ -58,25 +58,26 @@ static cstring_t CL_PlayerRaceName(playerRace_t race) {
 /* Apply a stream of delta-encoded entity updates.  For each entity the server
  * sends only the fields that changed since the previous frame.  A U_REMOVE
  * flag signals that an entity should be removed from the local table. */
+/* An entity knows its place in the list: a full snapshot, and every frame rebuilt after a lost packet, takes all of them
+ * out and puts them back, and a search for each was eight million steps on a map of 4,000. */
+static uint32_t active_at[MAX_CLIENT_ENTITIES]; /* of the listed ones; an older place names another entity or none */
+
+static bool CL_IsActive(uint32_t index) {
+    uint32_t const at = active_at[index];
+    return at < cl.num_active && cl.active_entities[at] == index;
+}
+
 void CL_AddActiveEntity(uint32_t index) {
-    if (index >= MAX_CLIENT_ENTITIES || !cl.ents[index].current.model) {
-        return;
-    }
-    FOR_LOOP(i, cl.num_active) {
-        if (cl.active_entities[i] == index) {
-            return;
-        }
-    }
+    if (index >= MAX_CLIENT_ENTITIES || !cl.ents[index].current.model || CL_IsActive(index)) return;
+    active_at[index] = cl.num_active;
     cl.active_entities[cl.num_active++] = index;
 }
 
 void CL_RemoveActiveEntity(uint32_t index) {
-    FOR_LOOP(i, cl.num_active) {
-        if (cl.active_entities[i] == index) {
-            cl.active_entities[i] = cl.active_entities[--cl.num_active];
-            return;
-        }
-    }
+    if (index >= MAX_CLIENT_ENTITIES || !CL_IsActive(index)) return;
+    uint32_t const at = active_at[index], last = cl.active_entities[--cl.num_active];
+    cl.active_entities[at] = last;
+    active_at[last] = at;
 }
 
 /* SV_BuildClientFrame sends an entity while it has a model, a looping sound or an event. */

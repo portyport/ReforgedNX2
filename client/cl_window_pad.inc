@@ -5,6 +5,7 @@
 #define PAD_ROW_MIN 0.005f     // canvas units: centres closer than this are one row
 #define PAD_STILL 0.003f       // canvas units: the pointer is still where it was put, but for whole pixels
 #define PAD_TIE 0.002f         // canvas units: as near as that, the control further left wins
+#define PAD_COLUMN 0.12f       // canvas units: a control at most this far beside another one is in its column
 #define PAD_SLIDER_STEPS 20.0f // presses from one end of a slider to the other
 
 typedef struct { rect_t rect; uint32_t frame; bool scrollbar; } padTarget_t;
@@ -50,9 +51,8 @@ static int PadEdgeRow(padTarget_t const *targets, uint32_t count, bool last) {
     return best;
 }
 
-/* The target a press leads to from `from`, a control's area or the pointer's place; -1 to stay. Past the last row it
- * starts over, but not while the D-pad is held. */
-static int PadPick(padTarget_t const *targets, uint32_t count, rect_t const *from, int direction, bool held) {
+/* The nearest target in a direction from `from`, up and down at most `reach` beside it; -1 with none. */
+static int PadPickWithin(padTarget_t const *targets, uint32_t count, rect_t const *from, int direction, float reach) {
     vec2_t const at = PadCenter(from);
     int best = -1;
     float best_score = 1e30f;
@@ -67,12 +67,21 @@ static int PadPick(padTarget_t const *targets, uint32_t count, rect_t const *fro
         } else {
             score = direction == 2 ? c.y - at.y : at.y - c.y;
             if (score <= PAD_ROW_MIN || targets[i].scrollbar || PadSameRow(r, from)) continue;
+            if (MAX(r->x - from->x - from->w, from->x - r->x - r->w) > reach) continue;
         }
         if (score < best_score) best = (int)i, best_score = score;
     }
+    return best;
+}
+
+/* The target a press leads to from `from`, a control's area or the pointer's place; -1 to stay. Past the last row it
+ * starts over, but not while the D-pad is held. Up and down stay in the column while it goes on, so a page of two is gone through one after the other. */
+static int PadPick(padTarget_t const *targets, uint32_t count, rect_t const *from, int direction, bool held) {
+    int best = PadPickWithin(targets, count, from, direction, PAD_COLUMN);
     if (direction & 1) return best;
+    if (best < 0) best = PadPickWithin(targets, count, from, direction, 1e6f);
     if (best < 0 && !held) best = PadEdgeRow(targets, count, direction == 0);
-    return best < 0 ? best : PadNearestInRow(targets, count, (uint32_t)best, at.x);
+    return best < 0 ? best : PadNearestInRow(targets, count, (uint32_t)best, PadCenter(from).x);
 }
 
 static bool PadListRows(uiFrame_t const *frame, padRows_t *out) {
@@ -269,6 +278,17 @@ TEST(client_windows, the_d_pad_takes_every_row_in_turn) {
     T_EQ(PAD_TEST(3, 0, false), 1);
     T_EQ(PAD_TEST(5, 0, false), 3);
     T_EQ(PAD_TEST(2, 0, false), 1);
+}
+TEST(client_windows, the_d_pad_stays_in_its_column) {
+    static padTarget_t const page[] = { /* two columns that are not in step, and OK under the right one */
+        { { 0.23f, 0.10f, 0.02f, 0.02f }, 0 }, { { 0.23f, 0.15f, 0.15f, 0.02f }, 1 },
+        { { 0.60f, 0.125f, 0.02f, 0.02f }, 2 }, { { 0.60f, 0.175f, 0.15f, 0.02f }, 3 }, { { 0.52f, 0.50f, 0.11f, 0.03f }, 4 },
+    };
+    T_EQ(PadPick(page, 5, &page[0].rect, 2, false), 1);
+    T_EQ(PadPick(page, 5, &page[2].rect, 2, false), 3);
+    T_EQ(PadPick(page, 5, &page[3].rect, 2, false), 4);
+    T_EQ(PadPick(page, 5, &page[1].rect, 2, false), 3); /* the column ends: whatever is further down */
+    T_EQ(PadPick(page, 5, &page[4].rect, 0, false), 3);
 }
 TEST(client_windows, the_d_pad_starts_over_past_the_end_unless_held) {
     T_EQ(PAD_TEST(4, 2, false), 0);

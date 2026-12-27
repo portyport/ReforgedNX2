@@ -333,6 +333,9 @@ bool R_QueueTextureLoad(cstring_t filename, void (*on_done)(texture_t *texture, 
     return true;
 }
 
+/* Only the main thread changes it. */
+uint32_t R_AsyncGeneration(void) { return r_async.generation; }
+
 static bool R_StepModel(rAsyncJob_t *job) {
     R_LoadBegins();
     bool const stepped = R_StepDecodedModel(job->dec_model);

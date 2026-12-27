@@ -8,6 +8,7 @@
 #ifdef __SWITCH__
 #define PRESET_PICK(CONSOLE, DESKTOP) CONSOLE
 int NX_ScreenRate(int want); // port/switch2/src/nx_video.c
+void NX_ScreenLines(int lines);
 #else
 #define PRESET_PICK(CONSOLE, DESKTOP) DESKTOP
 #endif
@@ -86,13 +87,14 @@ static void CL_PresetLog(void) {
 void CL_ScreenRateFrame(void) {
 #ifdef __SWITCH__
     static uint32_t next;
-    static int asked = -1;
-    int const limit = Cvar_Integer("com_maxfps", 0), want = limit <= 0 || limit > 60 || 60 % limit ? 120 : 60;
-    if (want == asked && (int32_t)(SDL_GetTicks() - next) < 0) return;
+    static int asked = -1, lines;
+    int const limit = Cvar_Integer("com_maxfps", 0), want = limit <= 0 || limit > 60 || 60 % limit ? 120 : 60, tv = Cvar_Integer("vid_tv_lines", 1080);
+    if (want == asked && tv == lines && (int32_t)(SDL_GetTicks() - next) < 0) return;
     /* The system changes the screen's rate some pictures later, or not at all: a television of 60 Hz, or a setting of the console. */
     int const shown = NX_ScreenRate(want);
     if (shown != Cvar_Integer("vid_refresh", 0)) CL_PresetSet("vid_refresh", shown);
-    asked = want, next = SDL_GetTicks() + 1000;
+    NX_ScreenLines(tv);
+    asked = want, lines = tv, next = SDL_GetTicks() + 1000;
 #endif
 }
 

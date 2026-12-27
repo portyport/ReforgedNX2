@@ -29,6 +29,13 @@
 #define CASC_NESTED 4             // map archives held open; a game reads its own map and its campaign's next
 #define CASC_ROOT "war3.w3mod:"   // the manifest entry that holds the game's data; the rest is installers and programs
 #define CASC_LOCALES "_locales\\" // the folder of language layers under it and under each graphics layer
+#define CASC_MOD "_quenching.w3mod:" // before every name of the player's own Quenching Mod folder (docs/nx/quenching.md)
+#define CASC_MOD_FILES 16             // its data files
+#define CASC_MOD_LIGHT CASC_MOD "_light.w3mod:" // before the table that names its lighter trees
+#define CASC_MOD_FORMAT "reforged-nx quenching 1" // how files.txt begins; tools/quenching/setup.py writes it
+#define CASC_MOD_CHANGES ".changes" // after a table's name: the rows the mod gives new values, not the table (casc_changes.inc)
+#define CASC_MOD_TABLES 16          // the most of them
+#define CASC_MOD_BORROWED 1024      // the most files of the mod's that are the game's in other colours (casc_borrow.inc)
 #define CASC_TEXT 1                // what a language layer is searched for: all but sounds
 #define CASC_SPEECH 2              // sounds
 
@@ -52,18 +59,37 @@ typedef struct {
     uint32_t used_at;
 } cascNested_t;
 
+/* A file of the mod's that is read from the game. */
+typedef struct {
+    uint32_t entry;             /* its number in entries */
+    uint32_t source;            /* the game's file: offset in names */
+    int32_t tint[12];
+    uint32_t recipe;            /* bytes of the recipe the pack has in its place, 0 for a picture */
+    bool made;                  /* false: taken as it is */
+    _Atomic bool works;         /* the recipe has been followed once: this is the game it was written for */
+} cascBorrowed_t;
+
 /* A piece of a text, without a terminator. */
 typedef struct { cstring_t at; uint32_t size; } cascText_t;
 
 #define CASC_TABLES 7 // rows of casc_tables (casc_tables.inc)
 #define CASC_BALANCES 4 // rows of casc_balances
+#define CASC_TABLE_SETS (GRAPHICS_MODES * 3) // a skin's keys depend on the graphics, and the mod has skins of its own, others with lighter trees
 
 typedef struct cascStorage_s {
     char path[MAX_PATHLEN * 2];   /* the install folder */
     char build[33], locale[8];    /* the install's own language, its first text one */
     char texts[128], speeches[128]; /* the installed languages, each followed by a space */
     uint8_t language[CASC_MAX_LAYERS]; /* of a layer: CASC_TEXT, CASC_SPEECH, or 0 for both and for no language */
-    FILE *data[CASC_MAX_DATA];    /* opened on first use, under the archive's lock */
+    FILE *data[CASC_MAX_DATA + CASC_MOD_FILES]; /* opened on first use, under the archive's lock; the mod's last */
+    char mod_path[MAX_PATHLEN * 2], mod_version[32]; /* the mod's folder and what files.txt calls it; "" without one */
+    uint8_t mod_graphics;         /* a bit for each graphics mode the mod has day/night models for */
+    struct { uint32_t name; _Atomic(cascText_t *) text; } changed[CASC_MOD_TABLES]; /* the mod's tables that are only changes: the entry's name, and the whole table once opened */
+    uint32_t num_changed;
+    cascBorrowed_t borrowed[CASC_MOD_BORROWED];
+    uint32_t num_borrowed;
+    bool mod_light;               /* the mod's trees of fewer triangles */
+    uint8_t mod;                  /* the look shown, quenchingLook_t; 0: the mod's layers are not mounted */
     char *names;
     uint32_t names_size, names_cap;
     ARRAY(cascEntry_t, entries);
@@ -75,9 +101,12 @@ typedef struct cascStorage_s {
     graphicsMode_t graphics;
     uint32_t classic; /* CLASSIC_ART_* */
     char *aliases;                /* "from\0to\0" pairs of filealiases.json, ended by an empty string */
+    uint32_t *alias_slots;        /* open addressing over both names of each pair: twice its offset in aliases, + 1 for "to", + 1 */
+    uint32_t alias_mask;
     cascNested_t nested[CASC_NESTED];
+    char absent[CASC_MAX_PATH];   /* the last map archive asked for that the storage has not */
     uint32_t clock;               /* counts nested lookups, for used_at */
-    _Atomic(cascText_t *) tables[CASC_TABLES * CASC_BALANCES]; /* casc_tables.inc, each built when first opened */
+    _Atomic(cascText_t *) tables[CASC_TABLE_SETS * CASC_TABLES * CASC_BALANCES]; /* casc_tables.inc, each built when first opened */
     /* Only while the storage opens. */
     uint8_t *index[CASC_BUCKETS];
     uint32_t index_count[CASC_BUCKETS];
@@ -99,6 +128,8 @@ typedef struct cascFile_s {
     uint8_t *cache;             /* the last frame read in part */
     uint32_t cached;            /* its number + 1 */
     cascText_t const *table;    /* read instead of the stored bytes */
+    cascBorrowed_t const *borrowed; /* made from the game's files */
+    uint8_t *made;              /* all of it, once the first byte is asked for */
 } cascFile_t;
 
 static uint32_t Casc_BE(uint8_t const *p, uint32_t bytes) {
@@ -121,10 +152,11 @@ static uint32_t Casc_Hash(uint32_t hash, cstring_t s) {
 /* ------------------------------------------------------------------------------------------------ stored bytes */
 
 static bool Casc_ReadData(cascStorage_t *casc, uint32_t number, uint32_t offset, void *out, uint32_t size) {
-    if (number >= CASC_MAX_DATA) return false;
+    if (number >= CASC_MAX_DATA + CASC_MOD_FILES) return false;
     if (!casc->data[number]) {
         char path[MAX_PATHLEN * 3];
-        snprintf(path, sizeof(path), "%s/Data/data/data.%03u", casc->path, number);
+        if (number < CASC_MAX_DATA) snprintf(path, sizeof(path), "%s/Data/data/data.%03u", casc->path, number);
+        else snprintf(path, sizeof(path), "%s/data.%03u", casc->mod_path, number - CASC_MAX_DATA);
         if (!(casc->data[number] = fopen(path, "rb"))) return fprintf(stderr, "CASC: cannot open %s\n", path), false;
         setvbuf(casc->data[number], NULL, _IONBF, 0); /* reads are whole frames; stdio's copy would only cost */
     }
@@ -205,9 +237,13 @@ static bool Casc_ReadFrame(cascFile_t *file, cascFrame_t const *frame, uint8_t *
     return ok;
 }
 
+static uint8_t *Casc_Load(cascStorage_t *casc, sysMutex_t *lock, cascEntry_t const *entry);
+static bool Casc_MakeFile(cascFile_t *file); /* casc_borrow.inc */
+
 /* Reads decoded bytes [offset, offset + size). Whole frames go straight to `out`; a part is copied from the cache. */
 static bool Casc_ReadFile(cascFile_t *file, uint32_t offset, uint8_t *out, uint32_t size) {
     if (file->table) return memcpy(out, file->table->at + offset, size), true;
+    if (file->borrowed) return Casc_MakeFile(file) && memcpy(out, file->made + offset, size);
     if (!file->frames) {
         Sys_MutexLock(file->lock);
         bool const ok = Casc_ReadFrames(file);
@@ -241,6 +277,7 @@ static void Casc_CloseFile(cascFile_t *file) {
     if (!file) return;
     free(file->frames);
     free(file->cache);
+    free(file->made);
     free(file);
 }
 
@@ -326,7 +363,7 @@ static bool Casc_WantPath(cascStorage_t const *casc, cstring_t name) {
     return !strcmp(code, casc->locale) || Casc_HasLocale(casc->texts, code) || Casc_HasLocale(casc->speeches, code);
 }
 
-static bool Casc_AddEntry(cascStorage_t *casc, cstring_t name, cascEntry_t entry) {
+static bool Casc_KeepName(cascStorage_t *casc, cstring_t name, uint32_t *offset) {
     uint32_t const length = (uint32_t)strlen(name) + 1;
     if (casc->names_size + length > casc->names_cap) {
         uint32_t const cap = MAX(casc->names_cap * 2, 1u << 20);
@@ -334,15 +371,21 @@ static bool Casc_AddEntry(cascStorage_t *casc, cstring_t name, cascEntry_t entry
         if (!grown) return false;
         casc->names = grown, casc->names_cap = cap;
     }
+    memcpy(casc->names + casc->names_size, name, length);
+    *offset = casc->names_size;
+    casc->names_size += length;
+    return true;
+}
+
+static bool Casc_AddEntry(cascStorage_t *casc, cstring_t name, cascEntry_t entry) {
     if (ARRAY_COUNT(casc->entries) == casc->entries_cap) {
         uint32_t const cap = MAX(casc->entries_cap * 2, 1u << 14);
         cascEntry_t *grown = realloc(casc->entries, cap * sizeof(*grown));
         if (!grown) return false;
         casc->entries = grown, casc->entries_cap = cap;
     }
-    memcpy(casc->names + casc->names_size, name, length);
-    entry.name = casc->names_size, entry.hash = Casc_Hash(CASC_HASH_SEED, name);
-    casc->names_size += length;
+    if (!Casc_KeepName(casc, name, &entry.name)) return false;
+    entry.hash = Casc_Hash(CASC_HASH_SEED, name);
     casc->entries[ARRAY_COUNT(casc->entries)++] = entry;
     return true;
 }
@@ -542,6 +585,24 @@ static cascEntry_t const *Casc_FindExact(cascStorage_t const *casc, cstring_t pr
     return NULL;
 }
 
+/* A name that is nowhere was compared with all 331 pairs, 3 microseconds on a PC, some 20,000 times as a map loads. */
+static void Casc_IndexAliases(cascStorage_t *casc) {
+    uint32_t pairs = 0, size = 1024;
+    for (cstring_t it = casc->aliases; *it; it += strlen(it) + 1, it += strlen(it) + 1) pairs++;
+    while (size < pairs * 4) size *= 2;
+    if (!(casc->alias_slots = calloc(size, sizeof(*casc->alias_slots)))) return;
+    casc->alias_mask = size - 1;
+    /* In their order, "from" first: those of one name are then found in it. */
+    for (cstring_t from = casc->aliases, to; *from; from = to + strlen(to) + 1) {
+        to = from + strlen(from) + 1;
+        FOR_LOOP(back, 2) {
+            uint32_t slot = Casc_Hash(CASC_HASH_SEED, back ? to : from) & casc->alias_mask;
+            while (casc->alias_slots[slot]) slot = (slot + 1) & casc->alias_mask;
+            casc->alias_slots[slot] = (uint32_t)(from - casc->aliases) * 2 + back + 1;
+        }
+    }
+}
+
 /* filealiases.json: [{"src":"SharedModels/X.blp", "dest":"Textures/X.blp", ...}, ...]. A name it moved is asked for
  * under the old folder by maps and models, and stored under either. */
 static void Casc_LoadAliases(cascStorage_t *casc, sysMutex_t *lock) {
@@ -560,6 +621,7 @@ static void Casc_LoadAliases(cascStorage_t *casc, sysMutex_t *lock) {
     }
     *out = '\0';
     free(text);
+    Casc_IndexAliases(casc);
 }
 
 static void Casc_Close(cascStorage_t *casc) {
@@ -568,25 +630,40 @@ static void Casc_Close(cascStorage_t *casc) {
         if (casc->nested[i].archive) SFileCloseArchive(casc->nested[i].archive);
         free(casc->nested[i].memory);
     }
-    FOR_LOOP(i, CASC_MAX_DATA) if (casc->data[i]) fclose(casc->data[i]);
+    FOR_LOOP(i, CASC_MAX_DATA + CASC_MOD_FILES) if (casc->data[i]) fclose(casc->data[i]);
     FOR_LOOP(i, CASC_BUCKETS) free(casc->index[i]);
-    FOR_LOOP(i, CASC_TABLES * CASC_BALANCES) {
+    FOR_LOOP(i, sizeof(casc->tables) / sizeof(*casc->tables)) {
         cascText_t *table = atomic_load(casc->tables + i);
+        if (table) free((void *)table->at), free(table);
+    }
+    FOR_LOOP(i, casc->num_changed) {
+        cascText_t *table = atomic_load(&casc->changed[i].text);
         if (table) free((void *)table->at), free(table);
     }
     free(casc->names);
     free(casc->entries);
     free(casc->slots);
     free(casc->aliases);
+    free(casc->alias_slots);
     free(casc);
 }
 
 /* The Classic (SD) look: the language, the common data, then what 3.0 retired but older maps still name. */
 /* What SFileSetGraphics asked for; a storage takes it when it opens. */
-static struct { graphicsMode_t mode; bool teen; uint32_t classic; char text[8], speech[8]; } casc_graphics;
+static struct {
+    graphicsMode_t mode;
+    bool teen;
+    uint32_t classic;
+    char text[8], speech[8], mod_path[MAX_PATHLEN * 2];
+    quenchingLook_t mod;
+    bool mod_light;
+} casc_graphics;
 
 /* The files of a graphics mode lie over the common ones: a name the mode does not have falls through to Classic's. */
 static cstring_t const casc_mode_layers[GRAPHICS_MODES] = { "", "_hd.w3mod:", "_de.w3mod:" };
+
+/* Under a graphics layer of the mod: the day and night of one look. */
+static cstring_t const casc_mod_looks[QUENCHING_LOOKS] = { "", "_versus.w3mod:", "_standard.w3mod:", "_rpg.w3mod:" };
 
 static void Casc_AddLayer(cascStorage_t *casc, cstring_t mode, cstring_t part) {
     snprintf(casc->layers[casc->num_layers++], sizeof(casc->layers[0]), "%s%s", mode, part);
@@ -606,8 +683,17 @@ static void Casc_DefaultLayers(cascStorage_t *casc) {
     bool const split = strcmp(text, speech) != 0;
     casc->graphics = casc_graphics.mode;
     casc->classic = casc_graphics.classic;
+    casc->mod = casc->mod_graphics >> casc->graphics & 1 ? casc_graphics.mod : QUENCHING_OFF;
+    casc->mod_light = casc->mod && casc_graphics.mod_light;
     casc->num_layers = 0;
     memset(casc->language, 0, sizeof(casc->language));
+    if (casc->mod) { /* over all of the game's own, whose pictures it replaces under the same names */
+        cstring_t const mode = casc_mode_layers[casc->graphics];
+        snprintf(casc->layers[casc->num_layers++], sizeof(casc->layers[0]), CASC_MOD "%s%s", mode, casc_mod_looks[casc->mod]);
+        if (casc->mod_light) Casc_AddLayer(casc, CASC_MOD_LIGHT, mode), Casc_AddLayer(casc, CASC_MOD_LIGHT, "");
+        Casc_AddLayer(casc, CASC_MOD, mode);
+        Casc_AddLayer(casc, CASC_MOD, "");
+    }
     for (int mode = casc->graphics; ; mode = GRAPHICS_CLASSIC) {
         Casc_AddLanguage(casc, casc_mode_layers[mode], text, split ? CASC_TEXT : 0);
         if (split) Casc_AddLanguage(casc, casc_mode_layers[mode], speech, CASC_SPEECH);
@@ -616,6 +702,56 @@ static void Casc_DefaultLayers(cascStorage_t *casc) {
         if (mode == GRAPHICS_CLASSIC) break;
     }
     Casc_AddLayer(casc, "", "_deprecated.w3mod:");
+}
+
+#include "casc_borrow.inc"
+
+/* files.txt of the mod's folder: a line that names it, then "name|size|stored|offset|data file" for each file. They are
+ * stored as the game stores its own, so nothing past this list knows them apart. */
+static void Casc_LoadMod(cascStorage_t *casc) {
+    char line[CASC_MAX_PATH * 2 + 128], name[CASC_MAX_PATH + sizeof(CASC_MOD)];
+    size_t const mark = strlen(CASC_MOD_FORMAT);
+    FILE *file;
+    if (!casc_graphics.mod_path[0]) return;
+    snprintf(line, sizeof(line), "%s/files.txt", casc_graphics.mod_path);
+    if (!(file = fopen(line, "rb"))) return;
+    if (!fgets(line, sizeof(line), file) || strncmp(line, CASC_MOD_FORMAT, mark) || line[mark] != ' ') {
+        fprintf(stderr, "Quenching: %s/files.txt was not made by this version's setup script\n", casc_graphics.mod_path);
+        fclose(file);
+        return;
+    }
+    snprintf(casc->mod_path, sizeof(casc->mod_path), "%s", casc_graphics.mod_path);
+    snprintf(casc->mod_version, sizeof(casc->mod_version), "%.*s", (int)strcspn(line + mark + 1, "\r\n"), line + mark + 1);
+    uint32_t count = 0;
+    while (fgets(line, sizeof(line), file)) {
+        cascEntry_t entry = { 0 };
+        char *const rest = strchr(line, '|');
+        if (!rest || rest - line >= CASC_MAX_PATH) continue;
+        bool const borrowed = rest[1] == '=';
+        uint32_t recipe = 0;
+        if (!borrowed && (sscanf(rest, "|%u|%u|%u|%u|%u", &entry.size, &entry.encoded, &entry.offset, &entry.data, &recipe) < 4 ||
+                          entry.data >= CASC_MOD_FILES)) continue;
+        *rest = '\0';
+        snprintf(name, sizeof(name), CASC_MOD "%.*s", CASC_MAX_PATH - 1, line);
+        for (char *c = name; *c; c++) *c = Casc_Fold(*c);
+        for (int mode = GRAPHICS_REFORGED; mode < GRAPHICS_MODES; mode++) {
+            cstring_t const own = name + strlen(CASC_MOD), prefix = casc_mode_layers[mode];
+            if (!strncmp(own, prefix, strlen(prefix)) && strstr(own, "environment\\dnc\\"))
+                casc->mod_graphics |= 1u << mode;
+        }
+        if (borrowed) { count += Casc_ReadBorrowed(casc, name, rest + 2); continue; }
+        entry.data += CASC_MAX_DATA;
+        size_t const own_size = strlen(name), ending = strlen(CASC_MOD_CHANGES);
+        bool const changes = own_size > ending && !strcmp(name + own_size - ending, CASC_MOD_CHANGES);
+        if (changes) name[own_size - ending] = '\0';
+        if (!Casc_AddEntry(casc, name, entry)) break;
+        if (recipe) Casc_KeepRecipe(casc, recipe);
+        if (changes && casc->num_changed < CASC_MOD_TABLES)
+            casc->changed[casc->num_changed++].name = casc->entries[ARRAY_COUNT(casc->entries) - 1].name;
+        count++;
+    }
+    fclose(file);
+    fprintf(stderr, "Quenching: %s, %u files\n", casc->mod_version, count);
 }
 
 static cascStorage_t *Casc_Open(cstring_t folder, sysMutex_t *lock) {
@@ -628,10 +764,13 @@ static cascStorage_t *Casc_Open(cstring_t folder, sysMutex_t *lock) {
     snprintf(casc->path, sizeof(casc->path), "%s", folder);
     cascWalk_t walk = { .casc = casc, .lock = lock, .name = name };
     if (!Casc_ReadBuildInfo(casc) || !Casc_ReadConfig(casc, root, &root_size) || !Casc_LoadIndexes(casc) ||
-        !Casc_LoadManifest(&walk, root, root_size, 0) || !ARRAY_COUNT(casc->entries) || !Casc_BuildSlots(casc)) {
+        !Casc_LoadManifest(&walk, root, root_size, 0) || !ARRAY_COUNT(casc->entries)) {
         Casc_Close(casc);
         return NULL;
     }
+    Casc_LoadMod(casc);
+    if (!Casc_BuildSlots(casc)) return Casc_Close(casc), NULL;
+    Casc_JoinBorrowed(casc);
     FOR_LOOP(i, CASC_BUCKETS) SAFE_DELETE(casc->index[i], free);
     Casc_DefaultLayers(casc);
     Casc_LoadAliases(casc, lock);
@@ -707,14 +846,19 @@ static bool Casc_KeptClassic(cascStorage_t const *casc, cstring_t name) {
     return (casc->classic & CLASSIC_ART_SOUND) && dot && Casc_Endings(dot) == casc_sounds;
 }
 
+/* A layer of the graphics set or of the mod over it: what Classic art lies under. */
+static bool Casc_ModernLayer(cascStorage_t const *casc, uint32_t layer) {
+    cstring_t const set = casc_mode_layers[casc->graphics], name = casc->layers[layer];
+    return !strncmp(name, CASC_MOD, strlen(CASC_MOD)) || (*set && !strncmp(name, set, strlen(set)));
+}
+
 static cascEntry_t const *Casc_FindLayered(cascStorage_t const *casc, cstring_t name) {
-    cstring_t const set = casc_mode_layers[casc->graphics];
-    size_t const skip = Casc_KeptClassic(casc, name) ? strlen(set) : 0;
+    bool const skip = Casc_KeptClassic(casc, name);
     cstring_t const dot = strrchr(name, '.');
     uint8_t const other = dot && Casc_Endings(dot) == casc_sounds ? CASC_TEXT : CASC_SPEECH;
     FOR_LOOP(i, casc->num_layers) {
         if (casc->language[i] == other) continue;
-        if (skip && !strncmp(casc->layers[i], set, skip)) continue;
+        if (skip && Casc_ModernLayer(casc, i)) continue;
         cascEntry_t const *entry = Casc_FindInLayer(casc, casc->layers[i], name);
         if (entry) return entry;
     }
@@ -733,22 +877,17 @@ static cstring_t Casc_MatchPrefix(cstring_t name, cstring_t pattern, char *any) 
 
 /* The file of that name past the layers of the graphics set. */
 static cascEntry_t const *Casc_FindUnder(cascStorage_t const *casc, cstring_t name) {
-    cstring_t const set = casc_mode_layers[casc->graphics];
     cascEntry_t const *entry = NULL;
     for (uint32_t i = 0; i < casc->num_layers && !entry; i++)
-        if (!*set || strncmp(casc->layers[i], set, strlen(set))) entry = Casc_FindInLayer(casc, casc->layers[i], name);
+        if (!Casc_ModernLayer(casc, i)) entry = Casc_FindInLayer(casc, casc->layers[i], name);
     return entry;
 }
 
-static cascEntry_t const *Casc_Find(cascStorage_t const *casc, cstring_t name) {
+/* The file under the name itself, or where 3.0 has moved it to. */
+static cascEntry_t const *Casc_FindNamed(cascStorage_t const *casc, cstring_t name) {
     cascEntry_t const *entry;
-    cstring_t classic;
     char moved[CASC_MAX_PATH];
 
-    while (*name == '\\' || *name == '/') name++;
-    if (!*name || strlen(name) >= CASC_MAX_PATH) return NULL;
-    if (strchr(name, ':')) return Casc_FindExact(casc, "", name); /* a tool's full name, layer and all */
-    if ((classic = Casc_MatchPrefix(name, CLASSIC_ART_PREFIX, moved))) return Casc_FindUnder(casc, classic);
     if ((entry = Casc_FindLayered(casc, name))) return entry;
     FOR_LOOP(i, sizeof(casc_moved) / sizeof(*casc_moved)) {
         char any = 0;
@@ -760,26 +899,55 @@ static cascEntry_t const *Casc_Find(cascStorage_t const *casc, cstring_t name) {
         if (casc->graphics && !Casc_KeptClassic(casc, moved) && (entry = Casc_FindInLayer(casc, casc_mode_layers[casc->graphics], moved))) return entry;
         if ((entry = Casc_FindInLayer(casc, "", moved))) return entry;
     }
-    for (cstring_t from = casc->aliases; from && *from;) {
-        cstring_t const to = from + strlen(from) + 1;
-        char any;
-        cstring_t rest = Casc_MatchPrefix(name, from, &any);
-        if (rest && !*rest && (entry = Casc_FindLayered(casc, to))) return entry;
-        rest = Casc_MatchPrefix(name, to, &any);
-        if (rest && !*rest && (entry = Casc_FindLayered(casc, from))) return entry;
-        from = to + strlen(to) + 1;
+    return NULL;
+}
+
+static cascEntry_t const *Casc_Find(cascStorage_t const *casc, cstring_t name) {
+    cascEntry_t const *entry;
+    cstring_t classic;
+    char moved[CASC_MAX_PATH], any;
+
+    while (*name == '\\' || *name == '/') name++;
+    if (!*name || strlen(name) >= CASC_MAX_PATH) return NULL;
+    if (strchr(name, ':')) return Casc_FindExact(casc, "", name); /* a tool's full name, layer and all */
+    if ((classic = Casc_MatchPrefix(name, CLASSIC_ART_PREFIX, moved))) return Casc_FindUnder(casc, classic);
+    if ((entry = Casc_FindNamed(casc, name))) return entry;
+    /* A tileset's own copy of a file has the new name too, under the same folder. */
+    cstring_t const own = Casc_MatchPrefix(name, "?.mpq\\", &any), asked = own ? own : name;
+    if (!casc->alias_slots) return NULL;
+    uint32_t slot = Casc_Hash(CASC_HASH_SEED, asked) & casc->alias_mask;
+    for (; casc->alias_slots[slot]; slot = (slot + 1) & casc->alias_mask) {
+        uint32_t const at = casc->alias_slots[slot] - 1;
+        cstring_t const from = casc->aliases + at / 2, to = from + strlen(from) + 1;
+        cstring_t const rest = Casc_MatchPrefix(asked, at & 1 ? to : from, &any);
+        if (!rest || *rest) continue;
+        snprintf(moved, sizeof(moved), "%.*s%s", (int)(asked - name), name, at & 1 ? from : to);
+        if ((entry = Casc_FindNamed(casc, moved))) return entry;
     }
     return NULL;
 }
 
+static cascFile_t *Casc_OpenFile(cascStorage_t *casc, sysMutex_t *lock, cstring_t name);
 #include "casc_tables.inc"
+#include "casc_changes.inc"
 
 static cascFile_t *Casc_OpenFile(cascStorage_t *casc, sysMutex_t *lock, cstring_t name) {
     cascEntry_t const *entry = Casc_Find(casc, name);
     cascFile_t *file = entry ? calloc(1, sizeof(*file)) : NULL;
     if (!file) return NULL;
     file->casc = casc, file->lock = lock, file->entry = *entry;
-    if ((file->table = Casc_TableFor(casc, lock, entry))) file->entry.size = file->table->size;
+    if (!(file->table = Casc_TableFor(casc, lock, entry))) file->table = Casc_ChangedTable(casc, lock, entry);
+    if (file->table) file->entry.size = file->table->size;
+    else file->borrowed = Casc_BorrowedOf(casc, entry);
+    /* Another version of the game may not have what a recipe was written for. Its own file is shown then. */
+    if (file->borrowed && file->borrowed->recipe && !file->borrowed->works) {
+        if (!Casc_MakeFile(file)) {
+            ((cascEntry_t *)entry)->hash = 0;
+            free(file);
+            return Casc_OpenFile(casc, lock, name);
+        }
+        ((cascBorrowed_t *)file->borrowed)->works = true;
+    }
     return file;
 }
 

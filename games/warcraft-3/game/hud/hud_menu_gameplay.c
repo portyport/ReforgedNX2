@@ -1,32 +1,11 @@
 /*
- * hud_menu_gameplay.c — the in-game Options dialog's Gameplay page (Esc, Options), with the main menu's rows
- * (docs/gameplay-and-sound-options.md#in-game-options).
- *
- * EscMenuOptionsPanel.fdf's GameplayPanel has the Game Speed slider, the two scroll sliders, Disable Mouse Scroll, four
- * checkboxes (Enhanced Tooltips, Subgroup order, Formation toggle, Health Bars) and two read-only rows (Custom
- * Keyboard Shortcuts, Difficulty). It is retail's own page: every row keeps its frames and place. Each live control
- * names the client cvar it edits and how (UI_SetGameMenuOptionsControl), from the table both Options screens share
- * (common/options_controls.h). The settings retail does not have are on the pages hud_menu_options.c builds.
+ * hud_menu_gameplay.c — the rows of the in-game Options dialog's Gameplay page about the game that runs
+ * (docs/gameplay-and-sound-options.md#in-game-options): retail's Game Speed slider and its two read-only rows, Custom
+ * Keyboard Shortcuts and Difficulty, moved to the end of the page's second column. The settings above them are in the
+ * tables both Options screens share (common/options_pages.h, hud_menu_options.c).
  */
 #include "hud_local.h"
 #include "common/options_pages.h"
-
-/* Enhanced Tooltips, Subgroup order and the Formation toggle. Retail's "Always show Health Bars" row is Automatically
- * Save Replays here: the bars have a three-way pop-up of their own on the Interface page, and a second control for one
- * setting would disagree with it. */
-static void EscGameplayCheckBoxes(EscMenuOptionsPanel_t *o) {
-    frameDef_t *const box = o->HealthBarsCheckBox, *const text = o->HealthBarsLabel;
-    if (!o->TooltipsCheckBox || !o->SubgroupCheckBox || !o->FormationToggleCheckBox || !box || !text || !o->CustomKeysValue) {
-        fprintf(stderr, "WC3 menu: GameplayPanel has no checkbox rows\n");
-        return;
-    }
-    UI_SetGameMenuOptionsControl(o->TooltipsCheckBox, &options_controls[OPTC_TOOLTIPS]);
-    UI_SetGameMenuOptionsControl(o->SubgroupCheckBox, &options_controls[OPTC_SUBGROUP_ORDER]);
-    UI_SetGameMenuOptionsControl(o->FormationToggleCheckBox, &options_controls[OPTC_FORMATION_TOGGLE]);
-    UI_SetGameMenuOptionsControl(box, &options_controls[OPTC_AUTOSAVE_REPLAYS]);
-    /* wraps where the page's read-only values end: German's ran on to the dialog's frame */
-    OptionsPage_Say(text, options_controls[OPTC_AUTOSAVE_REPLAYS].label, o->CustomKeysValue->SetPoint.x - box->Width - text->SetPoint.x);
-}
 
 /* The read-only Custom Keyboard Shortcuts row: the option as this player's map loaded with it (g_custom_keys.c). */
 void UI_ShowGameMenuCustomKeys(EscMenuOptionsPanel_t *o, gameClient_t const *client) {
@@ -44,12 +23,31 @@ void UI_ShowGameMenuDifficulty(EscMenuOptionsPanel_t *o) {
     if (shown) UI_SetText(o->DifficultyValue, "%s", UI_GetString(names[MIN(level.setup.difficulty, 3u)]));
 }
 
-/* Gameplay page, once per load of the Esc FDF (UI_LoadHudMenu). The client's own settings below Difficulty grew the
- * dialog past a 720-line screen (issue #1214), so they have pages of their own. */
-void UI_ConfigureGameMenuGameplay(EscMenuOptionsPanel_t *o) {
-    UI_SetEnabled(o->GameSpeedSlider, false); /* the game's speed: a server setting, not a client cvar */
-    UI_SetGameMenuOptionsControl(o->MouseScrollSlider, &options_controls[OPTC_MOUSE_SCROLL]);
-    UI_SetGameMenuOptionsControl(o->MouseScrollDisable, &options_controls[OPTC_EDGE_SCROLL]);
-    UI_SetGameMenuOptionsControl(o->KeyScrollSlider, &options_controls[OPTC_KEY_SCROLL]);
-    EscGameplayCheckBoxes(o);
+/* A read-only value where the row's control would stand. */
+static void EscGameplayValue(optionsWide_t const *wide, float *y, frameDef_t *label, frameDef_t *value, cstring_t help) {
+    OptionsWide_Row(wide, 1, y, OPTS_CHECK, label, value);
+    if (label) label->Tip = help;
+    if (!value) return;
+    value->Font.Justification.Horizontal = FONT_JUSTIFYLEFT, value->Font.Justification.Vertical = FONT_JUSTIFYMIDDLE;
+    UI_SetSize(value, wide->control, 0);
+    value->Tip = help;
+}
+
+/* Once per load of the Esc FDF: the rows below the page's own, from `y` down. */
+void UI_ConfigureGameMenuGameplay(EscMenuOptionsPanel_t *o, struct optionsWide_s const *wide, float y) {
+    frameDef_t *const labels[] = { o->GameSpeedLabel, o->CustomKeysLabel, o->DifficultyLabel };
+    FOR_LOOP(i, sizeof(labels) / sizeof(*labels)) /* in the colour of every row's */
+        if (labels[i] && o->GameSpeedValue) labels[i]->Font.Color = o->GameSpeedValue->Font.Color;
+    if (o->GameSpeedSlider) {
+        UI_SetEnabled(o->GameSpeedSlider, false); /* the game's speed: a server setting, not a client cvar */
+        OptionsWide_Row(wide, 1, &y, OPTS_ROW, o->GameSpeedLabel, o->GameSpeedSlider);
+        if (o->GameSpeedLabel) o->GameSpeedLabel->Tip = "How fast the game runs. A map can lock it, and in multiplayer the host picks it.";
+        o->GameSpeedSlider->Tip = o->GameSpeedLabel ? o->GameSpeedLabel->Tip : NULL;
+        if (o->GameSpeedValue) { /* beside the slider */
+            o->GameSpeedValue->AnyPointsSet = false;
+            UI_SetPoint(o->GameSpeedValue, FRAMEPOINT_RIGHT, o->GameSpeedSlider, FRAMEPOINT_LEFT, -0.006f, 0);
+        }
+    }
+    EscGameplayValue(wide, &y, o->CustomKeysLabel, o->CustomKeysValue, "Whether this map uses your own keys. You pick them in the main menu's Options, before a map loads.");
+    EscGameplayValue(wide, &y, o->DifficultyLabel, o->DifficultyValue, "The difficulty you picked for this campaign.");
 }

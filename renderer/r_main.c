@@ -165,10 +165,12 @@ static void R_UpdateViewPercent(void) {
 }
 
 int R_ViewPercent(void) { return r_view_percent; }
+/* The size of the scaled view being drawn, as a percentage of the picture it is shown in; 100 at most. */
+int R_ViewShown(void) { return r_scale.native.height ? MIN(100, (int)((r_scale.size.height * 100 + r_scale.native.height / 2) / r_scale.native.height)) : 100; }
 
 bool R_BeginScaledView(viewDef_t const *view) {
     int percent = R_ViewPercent();
-    size2_t size = R_RenderScaleSize(tr.drawableSize, percent);
+    size2_t size = R_RenderScaleSize(R_ViewBase(tr.drawableSize, atoi(ri.CvarString("r_view_lines", "0"))), percent);
     /* Small UI portraits stay sharp. Multisampled drawables require a separate resolve. A full-size view still goes
      * offscreen when a post effect (FXAA, sharpening) needs it as a texture. */
     if (tr.msaa_samples || (size.width == tr.drawableSize.width && !R_PostWanted())) {
@@ -1044,6 +1046,7 @@ void R_InitRenderer(uint32_t width, uint32_t height, uint32_t flags) {
 //    R_LoadModel("Assets\\Units\\Terran\\MarineTychus\\MarineTychus.m3");
 //    R_LoadModel("Assets\\Units\\Zerg\\Queen\\Queen.m3");
     
+    R_FollowGraphics(); /* what is loaded from here on is of these */
     R_LoadAssets();
 
     R_LoadBuiltinShaders();
@@ -1117,6 +1120,7 @@ void R_ShutdownRenderer(void) {
     
     R_ShutdownFogOfWar();
     R_ShutdownShadows();
+    R_ShutdownClouds();
     R_ShutdownPortraits();
     R_ShutdownParticles();
     R_ShutdownMarks();
@@ -1609,6 +1613,7 @@ refExport_t R_GetAPI(refImport_t imp) {
         .ForgetFile = R_ForgetFile,
         .CaptureCursor = R_CaptureCursor,
         .FindCachedModel = R_FindCachedModel,
+        .PrepareModelParts = R_PrepareModelParts,
         .FindCachedTexture = R_FindCachedTexture,
         .QueueModelLoad = R_QueueModelLoad,
         .QueueTextureLoad = R_QueueTextureLoad,

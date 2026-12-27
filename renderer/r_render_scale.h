@@ -10,6 +10,13 @@ static inline size2_t R_RenderScaleSize(size2_t native, int percent) {
                       MAX(1, native.height * (uint64_t)percent / 100) };
 }
 
+/* What 100 percent is of a drawable: all of it, or `lines` of it where it is taller (r_view_lines; 0: no limit). The UI
+ * keeps the drawable's size, and the upscale brings the 3D view to it. */
+static inline size2_t R_ViewBase(size2_t native, int lines) {
+    if (lines <= 0 || (uint32_t)lines >= native.height) return native;
+    return (size2_t){ MAX(1, (native.width * (uint64_t)lines + native.height / 2) / native.height), (uint32_t)lines };
+}
+
 /* Levels of a texture finer than a view drawn at `percent` of its size would read by itself. */
 static inline float R_TexelBias(int percent) { return log2f(percent * 0.01f); }
 
@@ -44,6 +51,7 @@ typedef struct {
 static inline int R_AutoScale(autoScale_t *scale, int wanted, int least, float gpu_ms, float frame_ms) {
     least = MIN(wanted, least > 0 ? least : frame_ms < 1000 / 61.0f ? AUTO_SCALE_FAST : AUTO_SCALE_LEAST);
     if (!scale->percent || scale->percent > wanted) *scale = (autoScale_t){ .percent = MIN(wanted, 100), .skip = AUTO_SCALE_SKIP, .patience = AUTO_SCALE_CALM };
+    if (scale->percent < least) *scale = (autoScale_t){ .percent = least, .skip = AUTO_SCALE_SKIP, .patience = AUTO_SCALE_CALM }; /* another preset */
     if (gpu_ms <= 0) return scale->percent;
     if (scale->skip) { scale->skip--; return scale->percent; }
     scale->sum += gpu_ms;

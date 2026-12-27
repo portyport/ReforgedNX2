@@ -221,10 +221,14 @@ def main():
     parser.add_argument("--out", default="build/switch2")
     parser.add_argument("--debug", action="store_true", help="full debug information in the ELF")
     parser.add_argument("--only", nargs="*", help="compile these modules and stop")
+    parser.add_argument("--quenching", nargs="?", type=Path, const=ROOT / "mods/quenching", metavar="FOLDER",
+                        help="also make reforged-quenching.nro, with the Quenching Mod in it (mods/quenching unless you name a folder)")
     parser.add_argument("--shaders", choices=("auto", "ready", "make"), default="auto", help="take the ready ones, or make them")
     args = parser.parse_args()
     if not (OUNCE / "switch2_cpu.mk").exists():
         sys.exit("No ounce-devkit in {}. Set DEVKITPRO if devkitPro is somewhere else.".format(PRO))
+    if args.quenching and not (args.quenching / "files.txt").exists():
+        sys.exit("No files.txt in {}: that is not the mod's folder".format(args.quenching))
     out = (ROOT / args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     arch, flags = compile_flags(args.debug, host_files(args.shaders, out))
@@ -247,7 +251,7 @@ def main():
     (romfs / "share/warcraft-3/Scripts").mkdir(exist_ok=True)
     shutil.copy(ROOT / WC3 / "game/common.txt", romfs / "share/warcraft-3/Scripts/common.txt")
 
-    elf, nacp, nro = out / "reforged.elf", out / "reforged.nacp", out / "reforged.nro"
+    elf, nro = out / "reforged.elf", out / "reforged.nro"
     libs = ["avformat", "avcodec", "swresample", "swscale", "avutil"]
     link = [tool("gcc"), "-specs=" + str(OUNCE / "switch.specs"), *arch, "-Wl,--gc-sections",
             *["-Wl,--wrap=" + name for name in WRAPPED],
@@ -262,8 +266,19 @@ def main():
         print(done.stdout[-3000:] if not missing else "undefined: " + " ".join(missing))
         sys.exit(1)
     check_counter(elf)
-    run([PRO / "tools/bin/nacptool", "--create", "Reforged NX", "reforged-nx", version() or "dev", nacp], check=True)
-    run([PRO / "tools/bin/elf2nro", elf, nro, "--nacp=" + str(nacp), "--romfsdir=" + str(romfs)], check=True)
+    make_nro(elf, nro, "Reforged NX", "icon.jpg", romfs)
+    if args.quenching:
+        for path in [args.quenching / "files.txt", *sorted(args.quenching.glob("data.[0-9][0-9][0-9]"))]:
+            (romfs / "share/quenching").mkdir(exist_ok=True)
+            shutil.copy(path, romfs / "share/quenching" / path.name)
+        make_nro(elf, out / "reforged-quenching.nro", "Reforged NX + Quenching", "icon-quenching.jpg", romfs)
+
+
+def make_nro(elf, nro, title, icon, romfs):
+    nacp = nro.with_suffix(".nacp")
+    run([PRO / "tools/bin/nacptool", "--create", title, "reforged-nx", version() or "dev", nacp], check=True)
+    run([PRO / "tools/bin/elf2nro", elf, nro, "--nacp=" + str(nacp),
+         "--icon=" + str(ROOT / "port/switch2" / icon), "--romfsdir=" + str(romfs)], check=True)
     print("{} ({:.1f} MB)".format(nro.relative_to(ROOT), nro.stat().st_size / 1e6))
 
 

@@ -356,6 +356,28 @@ void ReadMaterialLayer(sizeBuf_t *buffer, mdxMaterialLayer_t *layer, uint32_t ve
     }
 }
 
+static void MDLX_FreeLayer(mdxMaterialLayer_t *layer) {
+    SAFE_DELETE(layer->alpha, ri.MemFree);
+    SAFE_DELETE(layer->flipbook, ri.MemFree);
+    SAFE_DELETE(layer->emissiveTrack, ri.MemFree);
+    SAFE_DELETE(layer->fresnelColorTrack, ri.MemFree);
+    SAFE_DELETE(layer->fresnelOpacityTrack, ri.MemFree);
+    SAFE_DELETE(layer->fresnelTeamColorTrack, ri.MemFree);
+}
+
+/* Before version 1100 the HD shader's textures are layers of their own, one for each slot in the slots' order, under the
+ * shader's name. The first has the terms; the others become its slots and are not drawn. */
+static void MDLX_JoinHdLayers(mdxMaterial_t *material, cstring_t shader) {
+    if (strncmp(shader, "Shader_HD_", 10) || material->num_layers < MDX_LAYER_SLOTS) return;
+    for (uint32_t slot = 1; slot < MDX_LAYER_SLOTS; slot++) {
+        material->layers[0].slots[slot] = material->layers[slot].textureId;
+        MDLX_FreeLayer(material->layers + slot);
+    }
+    material->layers[0].shader = MDX_SHADER_HD;
+    material->num_layers -= MDX_LAYER_SLOTS - 1;
+    memmove(material->layers + 1, material->layers + MDX_LAYER_SLOTS, (material->num_layers - 1) * sizeof(*material->layers));
+}
+
 void ReadMaterialLayers(sizeBuf_t *buffer, mdxMaterial_t *material, uint32_t version) {
     if (!(material->num_layers = MSG_ReadLong(buffer)))
         return;
@@ -369,15 +391,13 @@ void ReadMaterialLayers(sizeBuf_t *buffer, mdxMaterial_t *material, uint32_t ver
 
 void ReadMaterial(sizeBuf_t *buffer, mdxMaterial_t *material, uint32_t version) {
     uint32_t blockHeader;
+    mdxObjectName_t shader = ""; /* its name; the layers carry a number instead from version 1100 on */
     material->priority = MSG_ReadLong(buffer);
     material->flags = MSG_ReadLong(buffer);
-    if (version >= MDX_VERSION_REFORGED && version < MDX_VERSION_LAYER_TEXTURES) {
-        mdxObjectName_t shader; /* its name; the layers carry a number instead from version 1100 on */
-        MSG_Read(buffer, &shader, sizeof(shader));
-    }
+    if (version >= MDX_VERSION_REFORGED && version < MDX_VERSION_LAYER_TEXTURES) MSG_Read(buffer, &shader, sizeof(shader));
     while (MSG_Read(buffer, &blockHeader, 4)) {
         switch (blockHeader) {
-            case ID_LAYS: ReadMaterialLayers(buffer, material, version); break;
+            case ID_LAYS: ReadMaterialLayers(buffer, material, version); MDLX_JoinHdLayers(material, shader); break;
             case ID_KMTE: ReadKeyTrack(buffer, TDATA_FLOAT1, &material->emission); break;
             case ID_KMTA: ReadKeyTrack(buffer, TDATA_FLOAT1, &material->alpha); break;
             case ID_KMTF: ReadKeyTrack(buffer, TDATA_INT1, &material->flipbook); break;
@@ -1174,12 +1194,7 @@ void MDLX_ReleaseModelMaterial(mdxMaterial_t *material) {
     SAFE_DELETE(material->next, MDLX_ReleaseModelMaterial);
     if (material->layers) {
         FOR_LOOP(i, material->num_layers) {
-            SAFE_DELETE(material->layers[i].alpha, ri.MemFree);
-            SAFE_DELETE(material->layers[i].flipbook, ri.MemFree);
-            SAFE_DELETE(material->layers[i].emissiveTrack, ri.MemFree);
-            SAFE_DELETE(material->layers[i].fresnelColorTrack, ri.MemFree);
-            SAFE_DELETE(material->layers[i].fresnelOpacityTrack, ri.MemFree);
-            SAFE_DELETE(material->layers[i].fresnelTeamColorTrack, ri.MemFree);
+            MDLX_FreeLayer(material->layers + i);
         }
         ri.MemFree(material->layers);
     }

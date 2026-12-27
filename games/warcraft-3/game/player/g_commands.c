@@ -504,7 +504,15 @@ bool G_UnitCanSpendResources(gameClient_t *client, edict_t const *ent) {
     return owner < MAX_PLAYERS && G_AdvancedControlGranted(owner, client->ps.number);
 }
 
+/* The selection bits set on any entity. */
+static uint32_t G_SelectionBits(void) {
+    uint32_t bits = 0;
+    FILTER_EDICTS(ent, ent->selected) bits |= ent->selected;
+    return bits;
+}
+
 void G_UpdateClientSelections(void) {
+    uint32_t const selected = G_SelectionBits(); /* most slots select nothing: one look at the entities for all of them */
     FOR_LOOP(i, game.max_clients) FOR_CLIENT_VIEWS(game.clients + i) {
         gameClient_t *client = game.clients + i;
         bool changed = false;
@@ -516,7 +524,7 @@ void G_UpdateClientSelections(void) {
         uint32_t count = 0;
         uint32_t const limit = G_SelectionLimit();
         edict_t *widget = NULL, *gone = NULL;
-        FILTER_EDICTS(ent, ent->selected & bit) {
+        if (selected & bit) FILTER_EDICTS(ent, ent->selected & bit) {
             if (G_IsItem(ent) || G_IsDestructable(ent)) {
                 widget = ent; /* a view has one at most */
             } else if (!G_UnitStaysSelected(client, ent)) {
@@ -3793,6 +3801,7 @@ clientCommand_t clientCommands[] = {
     { "wc3_menu_options", UI_GameMenuOptionsCommand },
     { "wc3_menu_options_gameplay", UI_GameMenuOptionsCommand },
     { "wc3_menu_options_interface", UI_GameMenuOptionsCommand },
+    { "wc3_menu_options_controller", UI_GameMenuOptionsCommand },
     { "wc3_menu_options_multiplayer", UI_GameMenuOptionsCommand },
     { "wc3_menu_options_video", UI_GameMenuOptionsCommand },
     { "wc3_menu_options_quality", UI_GameMenuOptionsCommand },

@@ -5,8 +5,9 @@
  * "walk:hd=320"). The game, the renderer, the menu and the editor all read the tables by their 1.29 columns, so the
  * storage answers with the columns put back: a table is its own text with the skin's keys as further columns, and a
  * profile (Units\CampaignUnitFunc.txt) its own text with the skin's keys as further lines. Built when first opened and
- * kept with the storage. A balance set (_balance\\custom_v1.w3mod:) has tables of its own and shares the skins, whose
- * keys may name the set they are for ("abilSkinList:custom,V1"). Included by casc_reader.inc. */
+ * kept with the storage, one for each graphics mode: without the Quenching Mod, with it, and with its lighter trees. A
+ * balance set (_balance\\custom_v1.w3mod:) has tables of its own and shares the skins, whose keys may name the set they
+ * are for ("abilSkinList:custom,V1"). Included by casc_reader.inc. */
 
 #define CASC_COLUMNS 128 // columns a table can gain; units gain 45
 
@@ -31,7 +32,7 @@ typedef struct {
     ARRAY(cascSection_t, sections);
     uint32_t keys_cap, sections_cap;
     uint8_t *text;
-    cstring_t balance;
+    cstring_t balance; /* NULL: a list of changes, whose keys are kept as they are written, modes and all */
     graphicsMode_t graphics;
 } cascSkin_t;
 
@@ -144,7 +145,7 @@ static bool Casc_ReadSkin(cascSkin_t *skin, cstring_t text) {
         if (!equal || equal == line.at) continue;
         cascKey_t key = { .key = { line.at, (uint32_t)(equal - line.at) } }, *old;
         cascText_t mode = { 0 };
-        cstring_t const colon = memchr(key.key.at, ':', key.key.size);
+        cstring_t const colon = skin->balance ? memchr(key.key.at, ':', key.key.size) : NULL;
         if (colon) mode = (cascText_t){ colon + 1, (uint32_t)(equal - colon - 1) }, key.key.size = (uint32_t)(colon - line.at);
         key.value = (cascText_t){ equal + 1, line.size - (uint32_t)(equal + 1 - line.at) };
         if (!(key.rank = Casc_ModeRank(mode, skin))) continue;
@@ -290,9 +291,12 @@ static void Casc_MergeProfile(cascOut_t *out, cstring_t text, cascSkin_t *skin) 
     }
 }
 
+static cascText_t const *Casc_ChangedTable(cascStorage_t *casc, sysMutex_t *lock, cascEntry_t const *entry); /* casc_changes.inc */
+
 /* Row `number` of casc_tables in a balance set, NULL when the storage lacks a part of it or memory: the caller serves the file as it is. */
 static cascText_t const *Casc_Table(cascStorage_t *casc, sysMutex_t *lock, uint32_t number, uint32_t balance) {
-    _Atomic(cascText_t *) *kept = casc->tables + balance * CASC_TABLES + number;
+    uint32_t const set = casc->graphics * 3 + (casc->mod != QUENCHING_OFF) + casc->mod_light;
+    _Atomic(cascText_t *) *kept = casc->tables + (set * CASC_BALANCES + balance) * CASC_TABLES + number;
     cascSkin_t skins[2] = { { .balance = casc_balances[balance].mode, .graphics = casc->graphics } };
     cascOut_t out = { 0 };
     cascText_t *made = NULL, *none = NULL;
@@ -305,8 +309,12 @@ static cascText_t const *Casc_Table(cascStorage_t *casc, sysMutex_t *lock, uint3
     FOR_LOOP(s, 2) {
         cstring_t const name = casc_tables[number].skins[s];
         if (!ok || !name) continue;
-        entry = Casc_FindExact(casc, "", name);
-        ok = entry && (skins[s].text = Casc_Load(casc, lock, entry)) && Casc_ReadSkin(skins + s, (cstring_t)skins[s].text);
+        entry = NULL; /* the mod's, of its layers after the look's: for these graphics, then for all */
+        if (casc->mod) for (uint32_t i = 1; !entry && i <= (casc->mod_light ? 4u : 2u); i++) entry = Casc_FindExact(casc, casc->layers[i], name);
+        if (!entry) entry = Casc_FindExact(casc, "", name);
+        cascText_t const *changed = entry ? Casc_ChangedTable(casc, lock, entry) : NULL;
+        ok = entry && (changed || (skins[s].text = Casc_Load(casc, lock, entry))) &&
+             Casc_ReadSkin(skins + s, changed ? changed->at : (cstring_t)skins[s].text);
     }
     if (ok && strstr(casc_tables[number].name, ".slk")) Casc_MergeTable(&out, (cstring_t)text, skins);
     else if (ok) Casc_MergeProfile(&out, (cstring_t)text, skins);
@@ -365,13 +373,44 @@ void Mpq_TestLanguage(cstring_t tags, cstring_t text, cstring_t speech, cstring_
     Casc_Close(casc);
 }
 
-/* Which of `files`, full names with a NUL after each and an empty one last, a storage shown in `mode` gives for `name`. */
-void Mpq_TestGraphics(cstring_t files, graphicsMode_t mode, cstring_t name, char *found, size_t size) {
+/* Adds the mod's folder to a storage of `files` and tells which file answers for `name`, and its bytes. */
+void Mpq_TestQuenching(cstring_t files, graphicsMode_t mode, cstring_t name, char *found, size_t size) {
     cascStorage_t *casc = calloc(1, sizeof(*casc));
+    sysMutex_t lock = (sysMutex_t)SYS_MUTEX_INIT;
     graphicsMode_t const before = casc_graphics.mode;
     found[0] = '\0';
     if (!casc) return;
     for (; *files; files += strlen(files) + 1) Casc_AddEntry(casc, files, (cascEntry_t){ 0 });
+    SFileSetGraphics(mode, false);
+    Casc_LoadMod(casc);
+    cascEntry_t const *entry = Casc_BuildSlots(casc) ? (Casc_JoinBorrowed(casc), Casc_DefaultLayers(casc), Casc_Find(casc, name)) : NULL;
+    if (entry && Casc_BorrowedOf(casc, entry)) Casc_CloseFile(Casc_OpenFile(casc, &lock, name)), entry = Casc_Find(casc, name);
+    if (entry) snprintf(found, size, "%s", casc->names + entry->name);
+    uint8_t *bytes = entry && entry->data >= CASC_MAX_DATA ? Casc_Load(casc, &lock, entry) : NULL;
+    if (bytes) snprintf(found + strlen(found), size - strlen(found), "=%s", (char *)bytes);
+    free(bytes);
+    casc_graphics.mode = before;
+    Casc_Close(casc);
+}
+
+/* Which of `files`, full names with a NUL after each and an empty one last, a storage shown in `mode` gives for `name`.
+ * "old>new" is a row of filealiases.json instead, 1 KB of them at most. */
+void Mpq_TestGraphics(cstring_t files, graphicsMode_t mode, cstring_t name, char *found, size_t size) {
+    cascStorage_t *casc = calloc(1, sizeof(*casc));
+    graphicsMode_t const before = casc_graphics.mode;
+    size_t used = 0;
+    found[0] = '\0';
+    if (!casc) return;
+    if (!(casc->aliases = calloc(1, 1024))) return Casc_Close(casc);
+    for (; *files; files += strlen(files) + 1) {
+        cstring_t const to = strchr(files, '>');
+        if (!to) Casc_AddEntry(casc, files, (cascEntry_t){ 0 });
+        else if (used + strlen(files) + 2 < 1024) {
+            memcpy(casc->aliases + used, files, strlen(files)), casc->aliases[used + (to - files)] = '\0';
+            used += strlen(files) + 1;
+        }
+    }
+    Casc_IndexAliases(casc);
     SFileSetGraphics(mode, false);
     cascEntry_t const *entry = Casc_BuildSlots(casc) ? (Casc_DefaultLayers(casc), Casc_Find(casc, name)) : NULL;
     if (entry) snprintf(found, size, "%s", casc->names + entry->name);

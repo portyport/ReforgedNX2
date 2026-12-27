@@ -5,39 +5,15 @@
  * The client, the mixer and the renderer read each archived cvar every frame, so a change applies at once. A pop-up's
  * command sets its cvar. A checkbox or slider has no command: the screen looks at them every frame it is up and writes
  * the one that moved. What every setting held when the screen opened is kept here for Cancel.
- * common/options_controls.h says how a control maps to its cvar, for the in-game dialog too. Retail's own controls are
- * bound here by their names, those of the pages options_pages.c makes are found by the settings on them.
+ * common/options_controls.h says how a control maps to its cvar, for the in-game dialog too. The controls are found by
+ * the settings on them, whose cvars name them (options_pages.c).
  */
-#include <stddef.h>
 #include <stdlib.h>
 
 #include "../menu_screen.h"
 #include "options_local.h"
 
 #define OPTIONS_DEVICES 16 // output devices the Output Device pop-up lists after System Default; within UI_MAX_MENU_ITEMS
-
-/* Retail's own controls: the Gameplay page's, and Video's Gamma. */
-static struct { size_t frame; optionsControlId_t id; } const options_retail[] = {
-    { offsetof(OptionsMenu_t, MouseScrollSlider), OPTC_MOUSE_SCROLL },
-    { offsetof(OptionsMenu_t, MouseScrollDisableCheckBox), OPTC_EDGE_SCROLL },
-    { offsetof(OptionsMenu_t, KeyScrollSlider), OPTC_KEY_SCROLL },
-    { offsetof(OptionsMenu_t, TooltipsCheckBox), OPTC_TOOLTIPS },
-    { offsetof(OptionsMenu_t, SubgroupCheckBox), OPTC_SUBGROUP_ORDER },
-    { offsetof(OptionsMenu_t, FormationToggleCheckBox), OPTC_FORMATION_TOGGLE },
-    { offsetof(OptionsMenu_t, CustomKeysCheckBox), OPTC_CUSTOM_KEYS },
-    { offsetof(OptionsMenu_t, AutosaveReplayCheckBox), OPTC_AUTOSAVE_REPLAYS },
-    { offsetof(OptionsMenu_t, GammaSlider), OPTC_GAMMA },
-};
-
-/* Retail's Gameplay row with nothing behind it (docs/gameplay-and-sound-options.md#removed-retail-rows). */
-static size_t const options_dead[] = {
-    /* its setting is a three-way pop-up on the Interface page */
-    offsetof(OptionsMenu_t, HealthBarsCheckBox),
-    offsetof(OptionsMenu_t, HealthBarsLabel),
-    offsetof(OptionsMenu_t, ChatSupportInfoText),
-    offsetof(OptionsMenu_t, ChatSupportLabel),
-    offsetof(OptionsMenu_t, ChatSupportBackdrop),
-};
 
 /* The checkboxes and sliders on the screen, listed anew at each visit. */
 static struct {
@@ -61,10 +37,6 @@ static PATHSTR options_kept[OPTIONS_KEPT];
 
 static char options_devices[OPTIONS_DEVICES][64]; /* the names the Output Device pop-up lists */
 
-static frameDef_t *OptionsLive_Retail(OptionsMenu_t const *m, size_t member) {
-    return *(frameDef_t *const *)((char const *)m + member);
-}
-
 /* The cvar's value, what a new player has while it is unset. */
 static float OptionsLive_Cvar(optionsControl_t const *control) {
     cstring_t const text = mi.Cvar_String(control->cvar, NULL);
@@ -72,19 +44,19 @@ static float OptionsLive_Cvar(optionsControl_t const *control) {
 }
 
 /* A slider's place on its travel, 0 to 1, for a value of its cvar, and the value for a place. Gamma's scale has a kink
- * where the FDF puts its "1.0" notch. */
-static float OptionsLive_ShareOf(frameDef_t const *slider, optionsControl_t const *control, float value) {
+ * in the middle, at 1. */
+static float OptionsLive_ShareOf(optionsControl_t const *control, float value) {
     optionsControlKind_t const kind = control->kind;
-    float const notch = OptionsGammaNotch(slider);
+    float const notch = OPTIONS_GAMMA_MIDDLE;
     if (kind == OPT_RANGE) return (value - control->lo) / (control->hi - control->lo);
     if (kind == OPT_SPEED) return (value - OPTIONS_SCROLL_SLOW) / (OPTIONS_SCROLL_FAST - OPTIONS_SCROLL_SLOW);
     if (kind != OPT_GAMMA) return value;
     return value <= 1.0f ? notch * (value - OPTIONS_GAMMA_DARK) / (1.0f - OPTIONS_GAMMA_DARK)
                          : notch + (1.0f - notch) * (value - 1.0f) / (OPTIONS_GAMMA_BRIGHT - 1.0f);
 }
-static float OptionsLive_ValueOf(frameDef_t const *slider, optionsControl_t const *control, float share) {
+static float OptionsLive_ValueOf(optionsControl_t const *control, float share) {
     optionsControlKind_t const kind = control->kind;
-    float const notch = OptionsGammaNotch(slider);
+    float const notch = OPTIONS_GAMMA_MIDDLE;
     if (kind == OPT_RANGE) return control->lo + share * (control->hi - control->lo);
     if (kind == OPT_SPEED) return OPTIONS_SCROLL_SLOW + share * (OPTIONS_SCROLL_FAST - OPTIONS_SCROLL_SLOW);
     if (kind != OPT_GAMMA) return share;
@@ -101,7 +73,7 @@ static float OptionsLive_Shown(frameDef_t const *frame, optionsControl_t const *
 static void OptionsLive_Show(frameDef_t *frame, optionsControl_t const *control) {
     float const value = OptionsLive_Cvar(control);
     if (control->kind > OPT_UNCHECK) {
-        float const share = OptionsLive_ShareOf(frame, control, value);
+        float const share = OptionsLive_ShareOf(control, value);
         frame->Slider.InitialValue = frame->Slider.MinValue + MAX(0.0f, MIN(1.0f, share)) *
                                      (frame->Slider.MaxValue - frame->Slider.MinValue);
         return;
@@ -115,7 +87,7 @@ static void OptionsLive_Write(frameDef_t const *frame, optionsControl_t const *c
     char text[16];
     if (control->kind > OPT_UNCHECK) {
         float const share = (shown - frame->Slider.MinValue) / (frame->Slider.MaxValue - frame->Slider.MinValue);
-        snprintf(text, sizeof(text), control->kind == OPT_SPEED || control->kind == OPT_RANGE ? "%.0f" : "%.2f", OptionsLive_ValueOf(frame, control, share));
+        snprintf(text, sizeof(text), control->kind == OPT_SPEED || control->kind == OPT_RANGE ? "%.0f" : "%.2f", OptionsLive_ValueOf(control, share));
     } else {
         snprintf(text, sizeof(text), "%d", (shown != 0) == (control->kind == OPT_CHECK));
     }
@@ -193,23 +165,13 @@ static uint32_t options_presets; /* the same when the controls were last filled 
 /* At each visit: every setting's control shows its cvar. A page this data had no frames for has none to show
  * (OptionsMenu_BuildPages said why). */
 void OptionsMenu_InitControls(OptionsMenu_t const *m) {
-    FOR_LOOP(i, sizeof(options_dead) / sizeof(*options_dead)) {
-        frameDef_t *frame = OptionsLive_Retail(m, options_dead[i]);
-        if (frame) UI_SetHidden(frame, true);
-    }
     options_lives = 0, options_presets = OptionsLive_Presets();
-    FOR_LOOP(i, sizeof(options_retail) / sizeof(*options_retail))
-        OptionsLive_Add(OptionsLive_Retail(m, options_retail[i].frame), &options_controls[options_retail[i].id]);
-    for (uint32_t p = OPTP_GAMEPLAY + 1; p < OPTP_COUNT; p++) {
-        optionsPage_t const *page = &options_pages[p];
-        char name[sizeof(UINAME)];
-        FOR_LOOP(i, page->count) {
-            frameDef_t *panel;
-            if (!page->lines[i].control || (page->lines[i].flags & options_skip)) continue;
-            OptionsPage_SheetName(name, sizeof(name), page, OptionsPage_SheetOf(page, i));
-            if ((panel = OptionsPage_Find(m->OptionsControlLayer, name, "Panel")))
+    FOR_LOOP(p, OPTIONS_TABS) {
+        optionsPage_t const *page = OptionsMenu_Page(p);
+        frameDef_t *panel = OptionsPage_Find(m->OptionsControlLayer, page->name, "Panel");
+        FOR_LOOP(i, panel ? page->count : 0)
+            if (page->lines[i].control && !(page->lines[i].flags & options_skip))
                 OptionsLive_Add(OptionsPage_Control(panel, page->lines[i].control), page->lines[i].control);
-        }
     }
 }
 

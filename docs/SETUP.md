@@ -18,11 +18,14 @@ Your Switch 2 has to run homebrew through [kaiHEN](https://github.com/ouncebrew/
 
 You need about 35 GB free on the SD card.
 
-## 3. Get `reforged.nro`
+## 3. Get the app
 
-Download it from the [latest release](https://github.com/portyport/ReforgedNX2/releases/latest). You don't need the other files there.
+Download one of these from the [latest release](https://github.com/portyport/ReforgedNX2/releases/latest). You don't need the other files there.
 
-You can also [build it yourself](BUILDING.md). It ends up in `build/switch2/reforged.nro`.
+* `reforged-quenching.nro` has the [Quenching Mod](QUENCHING.md) in it and starts with it on. We recommend this one. It's about 450 MB.
+* `reforged.nro` is the same app without the mod.
+
+You can also [build it yourself](BUILDING.md). It ends up in `build/switch2/`.
 
 ## 4. Copy the files
 
@@ -30,7 +33,7 @@ Make the folder `switch/reforged-nx` on the SD card and fill it like this:
 
 ```
 /switch/reforged-nx/
-    reforged.nro        <- the app
+    reforged-quenching.nro   <- the app (or reforged.nro)
     game/
         .build.info     <- from your Warcraft III folder
         Data/           <- from your Warcraft III folder, about 33 GB
@@ -51,7 +54,7 @@ We recommend [NS2xUSBDirect](https://github.com/blueshockz47/NS2xUSBDirect) by b
 3. Take the console out of the dock and connect the bottom USB-C port to your PC. Use a data cable, not one that only charges.
 4. On Windows, open **This PC > Nintendo Switch 2 > SD Card** and copy the files into `switch/reforged-nx`.
 
-Keep the app open and the cable in until the copy is done. It doesn't replace files that are already there, so delete the old `reforged.nro` before you copy a new one.
+Keep the app open and the cable in until the copy is done. It doesn't replace files that are already there, so delete the old NRO before you copy a new one.
 
 If a long copy breaks off, this script carries on where it stopped. Run it from the folder of this repository while the SD card is visible in Explorer:
 

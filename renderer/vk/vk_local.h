@@ -47,6 +47,7 @@ typedef struct {
     bool cube;
     uint32_t waiting_mask;
     bool queued;              /* on vkr.queue_textures */
+    bool grows;               /* VKR_TextureGrows */
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
     float anisotropy;
     int max_level;
@@ -179,6 +180,8 @@ extern struct vkr_s {
     uint32_t num_textures, num_buffers, num_arrays, num_targets, num_renderbuffers, num_programs;
     GLuint *queue_textures;
     uint32_t num_queued;
+    uint32_t next_texture; /* no unused name lies before it, but for those deleted since the last frame's end */
+    bool freed_textures;
 
     vkState_t state;
     GLuint unit, bound[VKR_UNITS], array, array_buffer, copy_buffer, unpack_buffer;

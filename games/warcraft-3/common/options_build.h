@@ -72,15 +72,6 @@ static inline frameDef_t *OptionsPage_Control(frameDef_t *panel, optionsControl_
     return OptionsPage_Find(panel, control->cvar, part);
 }
 
-/* Where a gamma slider's "1.0" notch sits, as a share of its travel: both Options FDFs hang the notch (GammaNotch, its
- * neighbour) that far along the slider (GammaSlider). Half way when the frames say nothing usable. */
-static inline float OptionsGammaNotch(frameDef_t const *slider) {
-    frameDef_t const *notch = slider ? OptionsPage_Find((frameDef_t *)slider->Parent, "GammaNotch", "") : NULL;
-    framePoint_t const *at = notch ? &notch->Points.x[FPP_MIN] : NULL;
-    float const share = at && at->used && slider->Width > 0 ? at->offset / slider->Width : 0;
-    return share > 0 && share < 1 ? share : 0.5f;
-}
-
 /* ---- Building a page ---- */
 
 static inline void OptionsPage_Name(frameDef_t *frame, cstring_t name, cstring_t part) {
@@ -277,5 +268,7 @@ static inline void OptionsPage_Clear(frameDef_t const *panel, frameDef_t *const 
         if (k == count) UI_SetHidden(&frames[i], true);
     }
 }
+
+#include "common/options_wide.h"
 
 #endif

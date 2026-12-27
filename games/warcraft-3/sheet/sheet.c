@@ -556,6 +556,7 @@ uint32_t Stb_SlkLoad(cstring_t filename, slkField_t const *schema, void **dest, 
     sheetTable_t *sheet = FS_ParseSLK(filename);
     if (sheet && dest && schema && row_stride)
         *dest = FS_LoadSheetTyped(sheet, schema, row_stride, &count);
+    free(sheet);
     SHEET_POOL_RESTORE();
     return count;
 }
@@ -566,6 +567,7 @@ uint32_t Stb_SlkLoadBuffer(cstring_t buffer, slkField_t const *schema, void **de
     sheetTable_t *sheet = FS_ParseSLK_Buffer(buffer);
     if (sheet && dest && schema && row_stride)
         *dest = FS_LoadSheetTyped(sheet, schema, row_stride, &count);
+    free(sheet);
     SHEET_POOL_RESTORE();
     return count;
 }

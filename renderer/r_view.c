@@ -129,10 +129,18 @@ static void R_SetSceneLight(void) {
         .fogBounds = edge ? R_FogBoundary() : (vec4_t){ 0 },
         .fogTexels = { (float)tr.viewDef.fow_width, (float)tr.viewDef.fow_height },
         /* The level that suits the size the picture is shown in: what a small one leaves out no scaling brings back. */
-        .texelBias = view_scaled ? R_TexelBias(MIN(R_ViewPercent(), 100)) : 0.0f,
+        .texelBias = view_scaled ? R_TexelBias(R_ViewShown()) : 0.0f,
     };
     /* Set when the storage is mounted (FS_AddDataDirectory): the graphics the loaded files are for. */
     if (ri.CvarString && atoi(ri.CvarString("fs_graphics", "0"))) tr.scene.mode = LIGHTING_HD;
+    /* The mod's looks go with its day and night, which only the world is lit by: portraits and the menu's scenes are not. */
+    int const look = ri.CvarString ? atoi(ri.CvarString("fs_quenching", "0")) : 0;
+    if (tr.scene.mode == LIGHTING_HD && !(tr.viewDef.rdflags & RDF_NOWORLDMODEL) && look > 0 && look < QUENCHING_LOOKS) tr.scene.look = look;
+    if (tr.scene.look > QUENCHING_VERSUS) R_BindClouds();
+    tr.scene.clouds = (float)(tr.viewDef.time * 0.001);
+    /* The mod's ground is dark and mostly shown by a strong sun's highlight, which Definitive's weak one does not give. */
+    bool const definitive = ri.CvarString && atoi(ri.CvarString("fs_graphics", "0")) == 2;
+    tr.scene.groundGain = !definitive ? (vec2_t){ 1, 0 } : look == QUENCHING_VERSUS ? (vec2_t){ 4, 0.015f } : (vec2_t){ 6, 0.025f };
     Matrix4_inverse(&tr.viewDef.viewProjectionMatrix, &inv);
     if (fabsf(inv.v[11]) > 1e-6f)
         tr.scene.eye = (vec3_t){ inv.v[8] / inv.v[11], inv.v[9] / inv.v[11], inv.v[10] / inv.v[11] };

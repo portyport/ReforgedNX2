@@ -667,6 +667,10 @@ _Static_assert(LAYER_CLIENT_MESSAGE < MAX_LAYOUT_LAYERS, "every UILAYOUTLAYER ne
 #define UI_WINDOW_HDR_PEAK "$local_hdr_peak"
 #define UI_WINDOW_HDR_SIGNAL "$local_hdr_signal"
 #define UI_WINDOW_HDR_INACTIVE "$local_hdr_inactive "
+/* A text whose words the client swaps for the tooltip of the control in the pointer's row, which it then does not show
+ * beside the pointer; the text after the prefix stands there while no control is. */
+#define UI_WINDOW_HELP "$local_help "
+#define UI_WINDOW_TAB_UP "$local_tab_up" // the tooltip of the tab that is up, among buttons that begin an edit: L and R go to the next
 #define UI_WINDOW_CVAR_TX_BEGIN_COMMAND_PREFIX "local_cvar_begin_command "
 #define UI_WINDOW_CVAR_TX_ACCEPT_COMMAND_PREFIX "local_cvar_accept_command "
 #define UI_WINDOW_CVAR_TX_CANCEL_COMMAND_PREFIX "local_cvar_cancel_command "

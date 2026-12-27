@@ -331,7 +331,13 @@ static void SV_ReplayWriteResources(uint32_t p, bool keyframe) {
 static bool SV_ReplayWriteViews(uint32_t p) {
     svReplayPerspective_t *persp = &sv_replay.persp[p];
     bool const keyframe = sv.time >= persp->next_keyframe;
-    if (keyframe) persp->next_keyframe = sv.time + BZ_REPLAY_KEYFRAME_MSEC, SV_ReplayWriteState(p);
+    if (keyframe) {
+        /* The first interval is shorter by the perspective's place, so that no later frame writes all of them in full:
+         * against eleven computers every hundredth tick took 16 ms longer. */
+        uint32_t const early = persp->next_keyframe ? 0 : p * BZ_REPLAY_KEYFRAME_STAGGER;
+        persp->next_keyframe = sv.time + BZ_REPLAY_KEYFRAME_MSEC - early;
+        SV_ReplayWriteState(p);
+    }
     persp->has_datagram = false;
     FOR_LOOP(v, REPLAY_NUM_VIEWS) {
         client_t *view = persp->view[v];

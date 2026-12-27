@@ -344,12 +344,12 @@ void UI_AlliesTrade(edict_t *ent, uint32_t target, bool is_lumber, bool large);
 void UI_AlliesAccept(edict_t *ent);
 void UI_AlliesCancel(edict_t *ent);
 void UI_ShowMainMenu(edict_t *ent);
-/* In-game Options: the list, its pages in the order of options_pages[] (common/options_pages.h), and the page the Video
- * page's Calibrate opens. hud_menu_options.h has the rest. */
+/* In-game Options: its pages in the order of options_pages[] (common/options_pages.h), then the two in the narrow dialog:
+ * the one that Video's Calibrate opens, and the cheats. hud_menu_options.h has the rest. */
 typedef enum {
-    MENU_OPTIONS_CATEGORIES,
     MENU_OPTIONS_GAMEPLAY,
     MENU_OPTIONS_INTERFACE,
+    MENU_OPTIONS_CONTROLLER,
     MENU_OPTIONS_MULTIPLAYER,
     MENU_OPTIONS_VIDEO,
     MENU_OPTIONS_QUALITY,
@@ -362,8 +362,9 @@ void UI_SetGameMenuOptionsSheet(EscMenuOptionsPanel_t *options, menuOptionsPanel
 struct optionsControl_s; /* common/options_controls.h */
 /* hud_menu_options.c: a control's action, naming the cvar it sets on the client, and a pop-up's list. */
 void UI_SetGameMenuOptionsControl(frameDef_t *frame, struct optionsControl_s const *control);
-/* hud_menu_gameplay.c: the Gameplay page's sliders, checkboxes and read-only rows */
-void UI_ConfigureGameMenuGameplay(EscMenuOptionsPanel_t *options);
+/* hud_menu_gameplay.c: the Gameplay page's rows about the game that runs, from `y` down */
+struct optionsWide_s; /* common/options_wide.h */
+void UI_ConfigureGameMenuGameplay(EscMenuOptionsPanel_t *options, struct optionsWide_s const *wide, float y);
 void UI_ShowGameMenuCustomKeys(EscMenuOptionsPanel_t *options, gameClient_t const *client);
 void UI_ShowGameMenuDifficulty(EscMenuOptionsPanel_t *options);
 void UI_ShowGameMenuGameSpeed(EscMenuOptionsPanel_t *options); /* hud_menu_speed.c: the Game Speed slider */

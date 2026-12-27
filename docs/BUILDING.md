@@ -44,6 +44,16 @@ You don't need Linux or WSL.
    python3 port/switch2/build.py
    ```
 
+### With the Quenching Mod inside
+
+Add `--quenching`. It makes the normal build and a second one, `build/switch2/reforged-quenching.nro`, with the files from `mods/quenching` inside:
+
+```powershell
+py port\switch2\build.py --quenching
+```
+
+If you prepared the full mod yourself ([guide](QUENCHING.md#the-full-mod)), you can put that in instead with `--quenching FOLDER`. Keep that build to yourself, because it also has unedited copies of Blizzard's files in it.
+
 ### If you change a shader
 
 The shaders come ready-made in `port/switch2/ready`, so you don't need a second compiler. After changing one, install the packages listed under [PC](#pc) and make them again:

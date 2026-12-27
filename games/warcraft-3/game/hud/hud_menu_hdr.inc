@@ -1,4 +1,4 @@
-/* HDR Calibration: the page about the one setting HDR, which the button at the end of its row on the Video page opens
+/* HDR Calibration: the page about the one setting HDR, which the button beside it on the Video page opens
  * (docs/video-and-graphics-options.md#hdr-calibration). A copy of Video's Gamma row carries the display's peak. */
 static optionsMenuItem_t const esc_hdr_white[] = {
     { "80 nits", 80 }, { "100 nits", 100 }, { "120 nits", 120 }, { "140 nits", 140 },
@@ -58,20 +58,18 @@ static void EscHDRPage(EscMenuOptionsPanel_t const *o, optionsArt_t const *art) 
     }
 }
 
-/* The button at the end of the Video page's HDR row, as tall as a pop-up and in line with them. Its letters are the page's
- * own, which retail centres too: those of a full button sat on the lower edge of this one. The row's words wrap before
- * it. The page was one more button of the list, beside the pages it is a part of. */
+/* The button beside the Video page's HDR checkbox, in the page's letters. */
 static void EscHDRButton(EscMenuOptionsPanel_t const *o, optionsArt_t const *art) {
-    cstring_t const hdr = options_controls[OPTC_HDR].cvar;
-    frameDef_t *box = OptionsPage_Find(o->VideoPanel, hdr, "CheckBox"), *words = OptionsPage_Find(o->VideoPanel, hdr, "Label");
-    frameDef_t *button = box && words ? OptionsPage_Copy(o->VideoPanel, o->OptionsOKButton, "HDR", "Button") : NULL;
+    frameDef_t *box = OptionsPage_Control(o->VideoPanel, &options_controls[OPTC_HDR]);
+    frameDef_t *button = box ? OptionsPage_Copy(o->VideoPanel, o->OptionsOKButton, "HDR", "Button") : NULL;
     frameDef_t *text = button ? UI_FindChildFrame(button, button->TextStorage) : NULL;
     if (!text) return;
     text->Font = art->heading->Font;
-    UI_SetSize(button, 0.07f, art->popup->Height);
+    text->Font.Justification.Horizontal = FONT_JUSTIFYCENTER;
+    button->Control.TabFocusNext[0] = '\0';
+    UI_SetSize(button, 0.1f, 0.022f);
     button->AnyPointsSet = false;
-    UI_SetPoint(button, FRAMEPOINT_RIGHT, box, FRAMEPOINT_LEFT, art->line, 0);
-    UI_SetSize(words, words->Width - button->Width, 0);
+    UI_SetPoint(button, FRAMEPOINT_LEFT, box, FRAMEPOINT_RIGHT, 0.004f, 0);
     OptionsPage_Hotkey(button, o->EscMenuOptionsPanel, "Cali|Cffffffffb|Rrate");
     UI_SetEnabled(button, true);
     UI_SetOnClick(button, MENU_OPTIONS_STEP_COMMAND "%s", esc_hdr_page.command);

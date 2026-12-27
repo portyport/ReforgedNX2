@@ -140,6 +140,11 @@ typedef struct {
     handle_t archive;
 } fsNestedOuter_t;
 static fsNestedOuter_t nested_outers[MAX_NESTED_OUTERS];
+/* Map archives that the mounted archives hold, and tilesets (A.mpq), which no game folder has. The renderer asks the map
+ * and its tileset for every texture and model first, and each time all folders were searched again for both: 87,000
+ * looks at the disk as one mission loads. Only names that no download can bring; forgotten when a map starts. */
+static char outers_nowhere[MAX_NESTED_OUTERS][MAX_PATHLEN * 2];
+static uint32_t num_outers_nowhere; /* counts on; the oldest gives way */
 
 typedef struct {
     PATHSTR archive;
@@ -155,6 +160,15 @@ static uint32_t num_map_archive_sources;
  * client thread. Lookups hold it; reading an opened file only takes that archive's own lock (common/mpq.c). Lock
  * order is fs_lock, then an archive lock. */
 static sysMutex_t fs_lock = SYS_MUTEX_INIT;
+
+/* Caller holds fs_lock. */
+static void FS_ForgetOutersNowhere(void) { memset(outers_nowhere, 0, sizeof(outers_nowhere)), num_outers_nowhere = 0; }
+
+/* Whether `outer` is known to be on no disk. Caller holds fs_lock. */
+static bool FS_OuterNowhere(cstring_t outer) {
+    FOR_LOOP(i, MAX_NESTED_OUTERS) if (outers_nowhere[i][0] && !strcmp(outers_nowhere[i], outer)) return true;
+    return false;
+}
 
 static cstring_t FS_BaseName(cstring_t path);
 static void FS_NormalizePath(cstring_t in, string_t out, uint32_t out_size);
@@ -415,6 +429,7 @@ bool FS_IsArchiveMounted(cstring_t archive_name) {
 void FS_SetPriorityArchive(handle_t archive) {
     Sys_MutexLock(&fs_lock);
     priority_archive = archive;
+    FS_ForgetOutersNowhere();
     Sys_MutexUnlock(&fs_lock);
 }
 
@@ -429,6 +444,7 @@ static void FS_FreeNestedOuters(void) {
     fsNestedOuter_t old[MAX_NESTED_OUTERS];
     Sys_MutexLock(&fs_lock);
     memcpy(old, nested_outers, sizeof(old)), memset(nested_outers, 0, sizeof(nested_outers));
+    FS_ForgetOutersNowhere();
     Sys_MutexUnlock(&fs_lock);
     FOR_LOOP(i, MAX_NESTED_OUTERS) {
         if (old[i].archive) SFileCloseArchive(old[i].archive);
@@ -1078,6 +1094,9 @@ static void FS_AddGameDirectory(cstring_t dirname) {
             continue;
         }
         snprintf(gameDirs[i], sizeof(gameDirs[i]), "%s", dirname);
+        Sys_MutexLock(&fs_lock);
+        FS_ForgetOutersNowhere();
+        Sys_MutexUnlock(&fs_lock);
         fprintf(stderr, "Added game directory '%s'.\n", dirname);
         return;
     }
@@ -1139,6 +1158,27 @@ static void FS_AddArchiveScanDirectoryEntry(cstring_t name,
     }
 }
 
+/* The Quenching Mod's folder: the one fs_quenching_path names, else the player's beside the settings and saves, else the
+ * one that came with the program. */
+static void FS_AskQuenching(void) {
+    PATHSTR folder, list;
+    cstring_t const own = Cvar_String("fs_quenching_path", "");
+    snprintf(folder, sizeof(folder), "%s%s", *own ? own : *FS_HomePath() ? FS_HomePath() : FS_BasePath(), *own ? "" : "/quenching");
+    snprintf(list, sizeof(list), "%.*s/files.txt", (int)sizeof(list) - 11, folder);
+    if (!*own && !FS_StatPath(list, NULL, NULL)) snprintf(folder, sizeof(folder), "%.*s/quenching", (int)sizeof(folder) - 11, FS_BasePath());
+    int const look = Cvar_Integer("r_quenching_look", QUENCHING_STANDARD);
+    SFileSetQuenching(folder, Cvar_Integer("r_quenching", 0) ? look : QUENCHING_OFF, Cvar_Integer("r_quenching_light", 0) != 0);
+}
+
+/* fs_quenching is the look the mounted files show, 0 without the mod; the others say what could be. */
+static void FS_TellQuenching(void) {
+    handle_t storage = NULL;
+    FOR_LOOP(i, MAX_ARCHIVES) if (archives[i] && SFileIsStorage(archives[i])) storage = archives[i];
+    Cvar_SetValue("fs_quenching", (float)SFileQuenching(storage));
+    Cvar_Set("fs_quenching_version", SFileQuenchingVersion(storage));
+    Cvar_SetValue("fs_quenching_definitive", (float)SFileQuenchingIn(storage, GRAPHICS_DEFINITIVE));
+}
+
 /* The storage shows the art the options ask for from here on. Nobody else reads files: at start, or when a map starts and
  * the server's worker has joined. fs_graphics and fs_reduced_violence tell the
  * renderer. */
@@ -1152,7 +1192,9 @@ void FS_UseGraphics(int forced) {
     uint32_t const speech = (uint32_t)Cvar_Integer("cl_speech_language", 0);
     SFileSetLanguages(text && text <= BZ_LANGUAGE_COUNT ? bz_languages[text - 1].code : "",
                       speech && speech <= BZ_LANGUAGE_COUNT ? bz_languages[speech - 1].code : "");
+    FS_AskQuenching();
     FOR_LOOP(i, MAX_ARCHIVES) if (archives[i]) SFileUseGraphics(archives[i]);
+    FS_TellQuenching();
     Cvar_SetValue("fs_graphics", (float)mode);
     /* What is remembered of files already read (sounds) is forgotten when this changes. */
     Cvar_SetValue("fs_classic_art", (float)(classic + 4 * speech + 64 * text));
@@ -1177,6 +1219,7 @@ bool FS_AddDataDirectory(cstring_t dirname) {
         if (!*Cvar_String("fs_expansion_forced", "")) Cvar_Set("fs_expansion", "1");
         FS_UseGraphics(-1);
         handle_t const storage = FS_AddArchive(dirname);
+        FS_TellQuenching();
         if (storage) { /* for the Language settings, which list what is installed */
             Cvar_Set("fs_text_languages", SFileInstalledLanguages(storage, false));
             Cvar_Set("fs_speech_languages", SFileInstalledLanguages(storage, true));
@@ -1353,11 +1396,13 @@ static handle_t FS_OpenFileLayered(cstring_t fileName, bool overlay) {
         }
     }
     /* The edition filter exists for data and scripts. Maps also name icons that only the expansion
-     * archive ships, so a texture missing from the active edition may still come from there. */
+     * archive ships, so a texture missing from the active edition may still come from there. Only the archives passed
+     * over above are left to ask. */
     if (FS_HasExtension(fileName, ".blp")) {
         for (int i = MAX_ARCHIVES - 1; i >= 0; i--) {
             handle_t file;
-            if (archives[i] && SFileOpenFileEx(archives[i], fileName, SFILE_OPEN_FROM_MPQ, &file)) {
+            if (archives[i] && !FS_ArchiveFileVisible(archiveNames[i], fileName) &&
+                SFileOpenFileEx(archives[i], fileName, SFILE_OPEN_FROM_MPQ, &file)) {
                 return file;
             }
         }
@@ -1520,6 +1565,25 @@ static handle_t FS_NestedOuterArchive(cstring_t outer) {
     return slot->archive;
 }
 
+/* Looks for `outer` on the disk, as a file or a folder (an unpacked map), and keeps it in mind when nothing is there and
+ * nothing can come. Caller holds fs_lock. */
+static bool FS_OuterOnDisk(cstring_t outer) {
+    char path[MAX_PATHLEN * 2];
+    bool held = strlen(outer) == 5 && !strcasecmp(outer + 1, ".mpq");
+    FOR_LOOP(i, MAX_GAME_DIRS) {
+        if (!gameDirs[i][0]) continue;
+        FS_MakeDiskPath(gameDirs[i], outer, path, sizeof(path));
+        if (FS_StatPath(path, NULL, NULL)) return true;
+    }
+    if (FS_ResolveLoosePath(outer, path, sizeof(path))) return true;
+    for (int i = 0; i < MAX_ARCHIVES && !held; i++) {
+        handle_t file;
+        if (archives[i] && SFileOpenFileEx(archives[i], outer, SFILE_OPEN_FROM_MPQ, &file)) held = true, SFileCloseFile(file);
+    }
+    if (held) snprintf(outers_nowhere[num_outers_nowhere++ % MAX_NESTED_OUTERS], sizeof(outers_nowhere[0]), "%s", outer);
+    return false;
+}
+
 static handle_t FS_OpenNestedLooseFile(cstring_t filename) {
     char outer[MAX_PATHLEN * 2];
     cstring_t inner;
@@ -1533,8 +1597,10 @@ static handle_t FS_OpenNestedLooseFile(cstring_t filename) {
     /* The mounted container is open already: reading the whole outer file again for each of its maps is waste. */
     if (container_archive && !strcasecmp(outer, container_name))
         return SFileOpenFileEx(container_archive, inner, SFILE_OPEN_FROM_MPQ, &file) ? file : NULL;
+    if (FS_OuterNowhere(outer)) return NULL;
     if ((cached = FS_NestedOuterArchive(outer)) != NULL)
         return SFileOpenFileEx(cached, inner, SFILE_OPEN_FROM_MPQ, &file) ? file : NULL;
+    if (!FS_OuterOnDisk(outer)) return NULL;
 
     outerData = FS_ReadLooseFile(outer, &outerSize, 0);
     if (!outerData || outerSize == 0) {
@@ -1591,12 +1657,16 @@ handle_t FS_ReadPriorityFile(cstring_t filename, uint32_t *size) {
 }
 
 static handle_t FS_ReadFileLayered(cstring_t filename, uint32_t *size, bool overlay) {
+    char outer[MAX_PATHLEN * 2];
+    cstring_t inner;
     handle_t fp;
     uint32_t read_size = 0;
     Sys_MutexLock(&fs_lock);
     fp = FS_OpenFileLayered(filename, overlay);
     overlay = overlay && priority_archive;
+    bool const nowhere = !fp && FS_SplitNestedArchivePath(filename, outer, sizeof(outer), &inner) && FS_OuterNowhere(outer);
     Sys_MutexUnlock(&fs_lock);
+    if (nowhere) return NULL;
     if (!fp) {
         return FS_ReadLooseFile(filename, size, 0);
     }
@@ -2391,9 +2461,8 @@ BOMStatus PF_TextRemoveBom(string_t buffer) {
 }
 
 handle_t MemAlloc(long size) {
-    handle_t mem = malloc(size);
-//    printf("Alloc (%d) %llx\n", size, mem);
-    memset(mem, 0, size);
+    handle_t mem = calloc(1, size > 0 ? (size_t)size : 1);
+    if (!mem) fprintf(stderr, "out of memory for %ld bytes\n", size); /* the log names it, whatever comes of it */
     return mem;
 }
 

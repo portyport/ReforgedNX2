@@ -27,6 +27,7 @@
 #define BZ_REPLAY_MAX_PERSPECTIVES 24 // perspectives a file holds; 1.29.2's player count, one per human player
 #define BZ_REPLAY_MAX_PLAYERS 28 // lobby rows a header lists; MAX_PLAYERS, neutrals included
 #define BZ_REPLAY_KEYFRAME_MSEC 10000 // game ms between full snapshots of every view; a seek decodes at most this much
+#define BZ_REPLAY_KEYFRAME_STAGGER 400 // game ms between two perspectives' keyframes; 24 of them fit the interval
 #define BZ_REPLAY_DIR "replays" // under the home directory (FS_HomePath)
 #define BZ_REPLAY_LAST "LastReplay.owr" // the most recent game, replaced when the next one ends
 #define BZ_REPLAY_EXTENSION ".owr" // Open Work Work replay

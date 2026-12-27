@@ -4,6 +4,7 @@
 #include "r_mdx.h"
 #include "renderer/r_local.h"
 
+#define DETAIL_EVERY 0xFFFFFFFFu // a mesh's level that says: drawn at all of them. Tools that add a mesh to a model write it
 #define DETAIL_PIXELS 4 // square pixels of the box around a model for each triangle of the coarse meshes, at most
 
 static float pixels_at_one; /* of the view: how many a world unit is high at a distance of one; 0 draws all fine */
@@ -43,12 +44,15 @@ void MDLX_PairLevels(mdxModel_t *model) {
     uint32_t last = 0;
     bool any = false;
     mdxGeoset_t *fine = NULL, *coarse = NULL, *next, **fine_end = &fine, **coarse_end = &coarse;
-    FOR_EACH_LIST(mdxGeoset_t, geoset, model->geosets) any |= !geoset->lod, last = MAX(last, geoset->lod);
+    FOR_EACH_LIST(mdxGeoset_t, geoset, model->geosets) {
+        any |= !geoset->lod;
+        if (geoset->lod != DETAIL_EVERY) last = MAX(last, geoset->lod);
+    }
     if (!any || !last) return;
     for (mdxGeoset_t *geoset = model->geosets; geoset; geoset = next) {
         next = geoset->next;
         geoset->next = NULL;
-        if (!geoset->lod) *fine_end = geoset, fine_end = &geoset->next;
+        if (!geoset->lod || geoset->lod == DETAIL_EVERY) *fine_end = geoset, fine_end = &geoset->next;
         else if (geoset->lod == last) *coarse_end = geoset, coarse_end = &geoset->next;
         else MDLX_ReleaseModelGeoset(geoset);
     }

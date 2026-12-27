@@ -114,9 +114,6 @@ static const gluePanel_t glue_panels[UI_GLUE_PANEL_COUNT] = {
     } },
     [UI_GLUE_OPTIONS] = { .name = "Options", .tabs = {
         [1] = { "Options Stand Alternate", "Options Morph", "Options Morph Alternate" },
-        /* Right only: Options' own box holds Gameplay, Video and Sound, MainMenu's pose of it two more. The six pages
-         * need the pre-game chat's, which begins a tab higher above the same OK and Cancel box. */
-        [UI_GLUE_OPTIONS_TALL] = { "MultiplayerPreGameChat Stand", "MultiplayerPreGameChat Birth", "MultiplayerPreGameChat Death" },
     } },
     [UI_GLUE_MULTIPLAYER_PRE_GAME_CHAT] = { .name = "MultiplayerPreGameChat", .tabs = {
         [1] = { "MultiplayerSubmenu Morph@1.0000", "MultiplayerSubmenu Morph", "MultiplayerSubmenu Morph Alternate" },
@@ -125,6 +122,7 @@ static const gluePanel_t glue_panels[UI_GLUE_PANEL_COUNT] = {
         [1] = { "BattlenetCustomCreate Stand", "BattlenetCustomCreate Birth", "BattlenetCustomCreate Death" },
         [2] = { "BattlenetAdvancedOptions Morph@1.0000", "BattlenetAdvancedOptions Morph", "BattlenetAdvancedOptions Morph Alternate" },
     } },
+    [UI_GLUE_OWN] = { .name = "MainMenu" }, /* for the diagnostics; neither sprite layer is drawn */
 };
 
 /* Content without a moving left mesh (logo/profile) follows the navigation's
@@ -136,9 +134,10 @@ static glueMotion_t const *const motion[UI_GLUE_PANEL_COUNT][UI_GLUE_SIDE_COUNT]
     [UI_GLUE_REALM_SELECTION] = {{&motion_realm}, {&motion_main}},
     [UI_GLUE_SINGLE_PLAYER] = {{&motion_main, &motion_main, &motion_realm},
                                {&motion_main, &motion_chatnav, NULL, &motion_main}},
-    [UI_GLUE_OPTIONS] = {{&motion_opts, &motion_tab}, {&motion_opts, NULL, &motion_chatnav}},
+    [UI_GLUE_OPTIONS] = {{&motion_opts, &motion_tab}, {&motion_opts}},
     [UI_GLUE_MULTIPLAYER_PRE_GAME_CHAT] = {{&motion_chat, &motion_chat}, {&motion_chatnav}},
     [UI_GLUE_BATTLENET_CUSTOM] = {{&motion_lan, &motion_create, &motion_lan}, {&motion_lannav}},
+    [UI_GLUE_OWN] = {{&motion_main}, {&motion_main}},
 };
 
 static cstring_t const phases[] = { "Stand", "Death", "Birth" };
@@ -477,12 +476,12 @@ void UI_DrawGlueScene(void) {
     }
 
     glueLayer_t *left = &scene.layers[UI_GLUE_LEFT], *right = &scene.layers[UI_GLUE_RIGHT];
-    if (scene.top_left_panel && left->current.panel) {
+    if (scene.top_left_panel && left->current.panel && left->current.panel != UI_GLUE_OWN) {
         drawSprite_t sprite = { .model = scene.top_left_panel, .anim = UI_GlueLayerAnimation(left, left_anim),
                                 .x = full.x, .y = UI_BASE_HEIGHT, .id = left };
         renderer->DrawSprite(&sprite);
     }
-    if (scene.top_right_panel && right->current.panel) {
+    if (scene.top_right_panel && right->current.panel && right->current.panel != UI_GLUE_OWN) {
         drawSprite_t sprite = { .model = scene.top_right_panel, .anim = UI_GlueLayerAnimation(right, right_anim),
                                 .x = full.x + full.w - UI_BASE_WIDTH, .y = UI_BASE_HEIGHT, .id = right };
         renderer->DrawSprite(&sprite);
