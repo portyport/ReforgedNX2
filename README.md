@@ -309,6 +309,7 @@ Open an issue with the map, the graphics mode, what you did, and `reforged.log` 
 ## What this project added
 
 * **Reforged and Definitive graphics.** The original engine only had Classic. The lighting, materials, water, plants, particle effects and facial animation were all written for this project.
+* **The Quenching Mod on this engine.** The mod's own shaders only work in Blizzard's game, so we wrote new ones for its three looks, with their lighting and cloud shadows. We also converted the mod's files so they load here, fixed the ground being too dark in Definitive Edition, and added the Lighter Trees setting. The art is still the Quenching Community's.
 * **A Vulkan renderer**, which the Switch 2 version runs on.
 * **The Switch 2 port**, with its own controller layout.
 * **Support for game version 3.0.1.**
