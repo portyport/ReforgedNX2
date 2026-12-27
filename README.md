@@ -311,8 +311,13 @@ Open an issue with the map, the graphics mode, what you did, and `reforged.log` 
 * **Reforged and Definitive graphics.** The original engine only had Classic. The lighting, materials, water, plants, particle effects and facial animation were all written for this project.
 * **The Quenching Mod on this engine.** The mod's own shaders only work in Blizzard's game, so we wrote new ones for its three looks, with their lighting and cloud shadows. We also converted the mod's files so they load here, fixed the ground being too dark in Definitive Edition, and added the Lighter Trees setting. The art is still the Quenching Community's.
 * **A Vulkan renderer**, which the Switch 2 version runs on.
-* **The Switch 2 port**, with its own controller layout.
-* **Support for game version 3.0.1.**
+* **The Switch 2 port**, with a handheld controller layout, and menus you can use with the D-pad.
+* **Support for game version 3.0.1.** The original engine couldn't open a Reforged install. This one reads its archives, models, voices and campaigns.
+* **Graphics presets**, from 120 FPS to best looking. All but the top two lower the 3D resolution when they need to hold the frame rate.
+* **Speed.** Forests and big battles are lighter to draw, music and big files load in the background, and a lot of stutter is gone.
+* **Lua maps.** Custom maps written in Lua load, play and save.
+* **A new settings screen** that explains each setting.
+* **Auto Aim** for hero spells, and a cheat menu for single-player.
 
 ## Built off the backs of kings
 
