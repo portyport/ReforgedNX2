@@ -105,9 +105,9 @@ The mod is a bit heavier than normal Reforged graphics. On a Switch 2 with the S
 
 ### What it looks like
 
-Reforged graphics without the mod on Maximum, next to the mod on Balanced. Click the preview to open the full video.
+Reforged graphics without the mod on Maximum, next to the mod on Balanced. You can also [download a sharper copy](https://github.com/portyport/ReforgedNX2/raw/main/docs/images/quenching/reforged-vs-quenching.mp4) (9 MB).
 
-<a href="docs/images/quenching/reforged-vs-quenching.mp4"><img src="docs/images/quenching/reforged-vs-quenching.webp" width="100%" alt="Video comparing Reforged graphics with and without the Quenching Mod"></a>
+<img src="docs/images/quenching/reforged-vs-quenching.webp" width="100%" alt="Video comparing Reforged graphics with and without the Quenching Mod">
 
 The same spots without the mod and with each look, in Reforged graphics on the highest settings. Click a picture to see it larger.
 
